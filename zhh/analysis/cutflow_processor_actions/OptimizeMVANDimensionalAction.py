@@ -168,12 +168,12 @@ class OptimizeMVANDimensionalAction(CutGroupProviderInterface, FileBasedProcesso
 
         return (
             self._mva_name in self._cp._mvas and \
-            self._step in self._cp._cuts
+            self._step_out in self._cp._cuts
         )
     
     def reset(self):
-        if self._step in self._cp._cuts:
-            del self._cp._cuts[self._step]
+        if self._step_out in self._cp._cuts:
+            del self._cp._cuts[self._step_out]
         
         if self._mva_name in self._cp._mvas:
             del self._cp._mvas[self._mva_name]
