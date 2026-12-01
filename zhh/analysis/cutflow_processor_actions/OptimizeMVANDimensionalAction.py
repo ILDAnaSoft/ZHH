@@ -15,10 +15,12 @@ OptimizeMVANDimensionalMode = Literal['AGGREGATED_SUM', 'LINEAR_FIT', 'N_DIMENSI
 class OptimizeMVANDimensionalAction(CutGroupProviderInterface, FileBasedProcessorAction):
     cuts:list[ValueCut] = []
 
-    def __init__(self, cp:CutflowProcessor, steer:dict, cut_group:str, step_out:int, step:int, mva:str, split:int,
-                 weight_column:str, signal_categories:list[str], cut_file:str, plot_file:str,
-                 ignore_categories:list[str]=[], aggregated_signal_column:str|None=None, *kwargs):
-        
+    def __init__(self, cp:CutflowProcessor, steer:dict, cut_group:str, step_out:int, steps:list[int], mva:str, split:int,
+                 signal_categories:list[str], cut_file:str, plot_file:str,
+                 ignore_categories:list[str]=[], aggregated_signal_column:str|None=None, **kwargs):
+        """Optimizes the MVA thresholds for the events passing all cut groups in steps (e.g. [0] for the
+        events after the preselection) in the data split split, and provides them as cut group step_out."""
+
         assert('mvas' in steer)
 
         super().__init__(cp, steer, cut_group, step_out)
@@ -27,12 +29,11 @@ class OptimizeMVANDimensionalAction(CutGroupProviderInterface, FileBasedProcesso
 
         mva_spec = find_by(steer['mvas'], 'name', mva, is_dict=True)
 
-        self._step = step
+        self._steps = steps
         self._mva_name = mva
         self._mva_classes = [ item[1] for item in mva_spec['classes'] ]
         self._mva_label = mva_spec['label_name']
         self._split = split
-        self._weight_column = weight_column
         self._signal_categories = signal_categories
         self._cut_file = cut_file
         self._plot_file = plot_file
@@ -55,7 +56,7 @@ class OptimizeMVANDimensionalAction(CutGroupProviderInterface, FileBasedProcesso
         # load all MVA signal outputs and aggregated sum at the end
         score_columns = [ f'{self._mva_label}#{class_name}' for class_name in self._signal_categories_found ] + [self._aggregated_signal_column]
 
-        masks, data, weights, _1, _2 = self._cp.snapshotAt(score_columns, self._step, self._weight_column, self._split)
+        masks, data, weights, _1, _2 = self._cp.snapshotAt(score_columns, self._steps, self._split)
         is_signal, is_background = DataSource.signal_background_masks(self._cp._sources, masks, self._signal_categories, ignore_categories=self._ignore_categories)
 
         print(f'Total evt count: {weights.sum():.5g}')
@@ -170,52 +171,13 @@ class OptimizeMVANDimensionalAction(CutGroupProviderInterface, FileBasedProcesso
             self._mva_name in self._cp._mvas and \
             self._step_out in self._cp._cuts
         )
-    
+
     def reset(self):
         if self._step_out in self._cp._cuts:
             del self._cp._cuts[self._step_out]
-        
+
         if self._mva_name in self._cp._mvas:
             del self._cp._mvas[self._mva_name]
-
-def collect_mva_probabilities(cp:CutflowProcessor, mva_classes:list[str], step:int, split:int, label_name:str, weight_column:str, split_colum:str|None='split'):
-    masks = {}
-    masks_all = cp._masks[step][-1]
-    tot_size = 0
-
-    sources = cp._sources
-
-    for source in sources:
-        found = False
-
-        for name, mask in masks_all:
-            if name == source.getName():
-                found = True
-                break
-            
-        assert(found)
-        masks[name] = (mask & (source.getStore()[split_colum] == split)) if split_colum is not None else mask
-        tot_size += mask.sum()
-    
-    probas = np.zeros((tot_size, len(mva_classes)), dtype=np.float32)
-    weights = np.zeros(tot_size, dtype=np.float32)
-
-    counter = 0
-    for i, source in enumerate(sources):
-        src_name = source.getName()
-        store = source.getStore()
-        mask = masks[src_name]
-        size = mask.sum()
-
-        for j, (label, category) in enumerate(mva_classes):
-            quantity = f'{label_name}#{category}'
-            probas[counter:counter+size, j] = store[quantity][mask]
-        
-        weights[counter:counter+size] = store[weight_column][mask]
-
-        counter += size
-
-    return masks, probas, weights
 
 def binned_box_selections(probas:list[np.ndarray], own_thresholds, others_thresholds)->list[np.ndarray]:
     """For each score column i in probas, builds the signal-enriched 'box' selection

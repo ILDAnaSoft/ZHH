@@ -38,9 +38,8 @@ class DataExtractor:
     def extract(self,
                 to_process:list[tuple[int, str]],
                 features:list[str]|None=None,
-                step:int|None=None,
+                steps:list[int]=[0],
                 split:int|None=None,
-                weight_prop:str='weight',
                 shuffle:bool=True,
                 dtype=np.float32,
                 ignore_categories:list[str]=[])->tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
@@ -54,13 +53,14 @@ class DataExtractor:
                 stores of each DataSource (can be ROOT branches or
                 features attached via store['feature'] = data)
             MOD_WEIGHT (bool, optional): _description_. Defaults to True.
-            step (int | None, optional): _description_. Defaults to None.
+            steps (list[int], optional): uses the events passing all these
+                cut groups. Defaults to [0] (after the preselection).
             split (int | None, optional): which split to consider. Check
-                apply_split for more info. If None, will not consider any
-                splits. Defaults to None.
-            weight_prop (str): which column to use for weights. Should be
-                changed if the split option is used. For an example to cal-
-                culate weights in this case, see mod_weights_from_split.
+                apply_split for more info. If None, uses the split of the
+                cut groups in steps, if any (see CutflowProcessor.
+                getEffectiveSplit()), otherwise all events. The physical
+                weights are those of the split (see get_weight_column()).
+                Defaults to None.
 
         Raises:
             Exception: _description_
@@ -74,9 +74,12 @@ class DataExtractor:
             for the event counting
         """
         
-        if split is not None and weight_prop == 'weight':
-            print('Warning: You seem to use the default weights and a split dataset at the same time. This may lead to wrong results. Consider creating a separate weight column for a set of splits. See the description of extract().')
-        
+        from .CutflowProcessor import get_weight_column
+
+        # the split may also be given by the cut groups (see CutflowProcessor.getEffectiveSplit())
+        split = self._cp.getEffectiveSplit(steps, split)
+        weight_prop = get_weight_column(split)
+
         # TODO: remove supplying features to extract method
         if features is not None:
             print('Supplying features to extract() is deprecated and will be removed in a future release.')
@@ -139,16 +142,11 @@ class DataExtractor:
             source = sources_dict[source_name]
 
             category_mask = masks_by_source[source_name][fs_name]
-            post_cut_mask = self._cp.getFinalEventMaskByName(source_name, step=step)
-            
-            mask = category_mask & post_cut_mask
+            mask = category_mask & self._cp.getEventMaskByName(source_name, steps, split)
 
             if source_name in source_ignore_masks:
                 mask = mask & (~source_ignore_masks[source_name])
-            
-            if split is not None:
-                mask = mask & (source.getStore()['split'] == split)
-            
+
             if mask.sum() == 0:
                 print(f'Warning: No events considered for class {fs_name} with label {class_label} in split {split}')
 

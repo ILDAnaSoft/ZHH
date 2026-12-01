@@ -70,7 +70,7 @@ class CompositeBinaryModel(MulticlassModel):
             from os.path import isfile
             
             if not clf.getState() == MVA_MODULE_STATES.READY or plot_features or force_retrain_per_clf[i]:
-                # step=0 to force extract after preselection
+                # steps=[0] to force extract after preselection
                 # split=0 use first split
                 cache_file = f'{cache}_train_class_{i}.npz' if cache is not None else None
                 
@@ -85,7 +85,7 @@ class CompositeBinaryModel(MulticlassModel):
                 else:
                     train_src_idx, train_event_num, train_labels, train_weight, train_weight_phys, train_inputs = self._extractor.extract([
                         (0, bkg_class),
-                        (1, sig_class) ], clf.getFeatures(), step=0, split=0, weight_prop='weights_split')
+                        (1, sig_class) ], clf.getFeatures(), steps=[0], split=0)
                     
                     if cache_file is not None:
                         np.savez_compressed(cache_file,
@@ -130,7 +130,7 @@ class CompositeBinaryModel(MulticlassModel):
                         (0, bkg_class),
                         (1, sig_class)
                     ], clf.getFeatures(),
-                                                                                step=0, split=1, weight_prop='weights_split')
+                                                                                steps=[0], split=1)
                     
                     if cache_file is not None:
                         np.savez_compressed(cache_file, test_labels=test_labels, test_weight=test_weight, test_inputs=test_inputs, features=clf.getFeatures())

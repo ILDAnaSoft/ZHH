@@ -39,6 +39,12 @@ class CutflowProcessorAction:
 
         name = cls.__name__.removesuffix('Action')
 
+        # TODO: remove this check in the future; afterwards, step_start/step_end are reported as unknown arguments below
+        removed = [ arg for arg in ['step_start', 'step_end'] if arg in arguments ]
+        if len(removed):
+            raise ValueError(f'{name}: the arguments {removed} have been removed. Use steps instead, a list of cut groups, '
+                             'e.g. steps: [0, 1] for step_start: 0 and step_end: 1')
+
         parameters = inspect.signature(cls.__init__).parameters.values()
         accepted = { parameter.name for parameter in parameters
                      if parameter.kind in (parameter.POSITIONAL_OR_KEYWORD, parameter.KEYWORD_ONLY) } | set(cls.forwarded_arguments)

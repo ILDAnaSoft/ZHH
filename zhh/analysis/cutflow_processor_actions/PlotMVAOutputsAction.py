@@ -6,8 +6,10 @@ import numpy as np
 import os, os.path as osp
 
 class PlotMVAOutputsAction(FileBasedProcessorAction):
-    def __init__(self, cp:CutflowProcessor, steer:dict, mva:str, file:str, split:int|None=None, step:int|None=None, signal_categories:list[str]|None=None,
-                 weight_column:str|None=None, nbins:int=25, N_largest:int=3, **kwargs):
+    def __init__(self, cp:CutflowProcessor, steer:dict, mva:str, file:str, steps:list[int], split:int|None=None, signal_categories:list[str]|None=None,
+                 nbins:int=25, N_largest:int=3, **kwargs):
+        """Plots the MVA outputs for the events passing all cut groups in steps (e.g. [0] for the
+        events after the preselection) and belonging to the data split."""
         
         assert('mvas' in steer)
 
@@ -36,8 +38,7 @@ class PlotMVAOutputsAction(FileBasedProcessorAction):
         self._signal_category_ids = [ self._mva_classes.index(category) for category in found_signal_categories ]
 
         self._split = split
-        self._step = step
-        self._weight_column = weight_column
+        self._steps = steps
         self._nbins = nbins
         self._N_largest = N_largest
     
@@ -46,21 +47,9 @@ class PlotMVAOutputsAction(FileBasedProcessorAction):
         from zhh import DataSource
         import matplotlib.pyplot as plt
 
-        # lazily fetching weight_column
-        weight_column = self._weight_column
-        step = self._step
-
-        if weight_column is None:
-            if step is None or not step in self._cp._weight_columns:
-                raise Exception(f'weight_column is a required argument if step is not given or no weight_column for step={step} was registered in the CutflowProcessor before (did you forget to run ApplyCuts beforehand?)')
-            
-            weight_column = self._cp._weight_columns[step]
-
         os.makedirs(self.output().absdirname, exist_ok=True)
 
-        step = self._step if self._step is not None else list(self._cp._masks.keys())[-1]
-
-        masks, data, weights, _1, _2 = self._cp.snapshotAt(self._columns, step, weight_column, self._split)
+        masks, data, weights, _1, _2 = self._cp.snapshotAt(self._columns, self._steps, self._split)
         is_signal, is_background = DataSource.signal_background_masks(self._cp._sources, masks, self._signal_categories)
 
         figures = plotFn(data, data['fsc_coded'], is_signal, is_background, weights, self._signal_category_ids, self._columns[:-1],

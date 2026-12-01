@@ -3,15 +3,16 @@ import os.path as osp
 import numpy as np
 
 from ..CutflowProcessorAction import FileBasedProcessorAction, CutflowProcessor
+from ..CutflowProcessor import SPLIT_COLUMN, get_weight_column, find_entry
 from ..Cuts import Cut
 from ..DataSource import DataSource
 from ..CutflowTableEntry import CutflowTableEntry, LatexCutflowTableEntry, SumCutflowTableEntry, \
     UncategorizedCutflowTableEntry, CategorizedCutflowTableEntry
 
 class CreateCutflowTableAction(FileBasedProcessorAction):
-    def __init__(self, cp:CutflowProcessor, steer:dict, file:str, weight_columns:list[str]|None=None,
-                 show_cross_sections:bool=True, categories_left:bool=True,
-                 step_start:int=0, step_end:int=0, steps:list[int]|None=None,
+    def __init__(self, cp:CutflowProcessor, steer:dict, file:str,
+                 show_cross_sections:bool=True, categories_left:bool=True, steps:list[int]=[0],
+                 base_steps:list[int]=[], split:int|None|list[int|None]=None,
                  **kwargs):
         """_summary_
 
@@ -19,36 +20,30 @@ class CreateCutflowTableAction(FileBasedProcessorAction):
             cp (CutflowProcessor): _description_
             steer (dict): _description_
             file (str): _description_
-            weight_columns (list[str]): _description_
             show_cross_sections (bool): if True (default), the table of absolute counts gets a column with the
                 cross section in fb (expected events before cuts / integrated luminosity)
-            step_start (int): index of first cut group to get for event counting. ignored if steps is not None.
-                              Defaults to 0.
-            step_end (int): index of last cut group to get for event counting. ignored if steps is not None.
-                            Defaults to 0.
             steps (list[int], optional): the cut groups (steps) to show, in the given order, e.g. [0, 2] for
-                the preselection (0) followed by a cut group that was set up with step_in=0 (2), skipping group
-                1 which is another branch. Alternative to step_start/step_end (which select a contiguous
-                range); may not be combined with them. Defaults to None, in which case step_start..step_end
-                (inclusive) is used.
+                the preselection (0) followed by the cut group 2, skipping group 1 which is another branch.
+                Defaults to [0].
+            base_steps (list[int], optional): cut groups applied before the shown ones without being shown, e.g.
+                [0] for a table of the MVA cut group 1 starting with the events after the preselection. The
+                column 'expected' holds the events passing base_steps. Defaults to [] (all events).
+            split (int | None | list, optional): requested data split of the shown cut groups: one value for all
+                of them or a list with one entry per shown cut group. Usually not needed: a cut group processed
+                with a split (split of ApplyCuts, e.g. 1 for the MVA cuts) and all cut groups following it use
+                that split, the cut groups before it all events (see CutflowProcessor.resolveSplits()). A
+                conflicting split raises an error. The weights are chosen accordingly (see get_weight_column()).
+                Defaults to None.
         """
 
         assert('cutflow_table' in steer)
 
         super().__init__(cp, steer)
-        
-        self._file = osp.expandvars(file)
-        if steps is not None:
-            if not len(steps):
-                raise ValueError('steps must contain at least one step')
-            if len(set(steps)) != len(steps):
-                raise ValueError(f'steps must be unique, got {steps}')
 
-            self._steps = list(steps)
-        else:
-            self._steps = list(range(step_start, step_end + 1))
-            
-        self._weight_columns = weight_columns
+        self._file = osp.expandvars(file)
+        self._steps = steps
+        self._base_steps = base_steps
+        self._split = split
         self._steer = steer
         self._show_cross_sections = show_cross_sections
         self._categories_left = categories_left
@@ -69,21 +64,11 @@ class CreateCutflowTableAction(FileBasedProcessorAction):
         get_sources_2_categories(steer, cp._sources, self._all_categories)
     
     def run(self):
-        for step in self._steps:
-            if not (step in self._cp._masks and step in self._cp._cuts):
-                raise Exception(f'Step {step} requested for the cutflow table has not been processed (available: {sorted(self._cp._masks.keys())})')
+        steps, splits = self._cp.resolveSteps(self._steps, self._split, self._base_steps)
+        cuts = [ self._cp._cuts[step] for step in steps ]
 
-        weight_columns:list[str] = [self._cp._weight_columns[step] for step in self._steps] if self._weight_columns is None else self._weight_columns
-
-        masks = []
-        cuts = []
-
-        for step in self._steps:
-            masks.append(self._cp._masks[step])
-            cuts.append(self._cp._cuts[step])
-        
         source_2_counts, source_2_category_names = calculate_counts_by_category(
-            self._steer, masks, self._cp._sources, self._all_categories, cuts, weight_columns)
+            self._steer, self._cp, self._all_categories, steps, self._base_steps, splits)
 
         cutflowTableFn(source_2_counts,
                        source_2_category_names,
@@ -129,31 +114,28 @@ def parse_cutflow_table_entries(steer:dict):
     
     return cutflow_table_entries
 
-def counts_by_category(masks:list[list[dict[str, np.ndarray]]],
-                       cuts:Sequence[Sequence[Cut]],
+def counts_by_category(cp:CutflowProcessor,
                        source:DataSource,
                        categories:list[str],
-                       weight_columns:list[str],
-                       weight_column_initial:str|None=None)->dict[str, np.ndarray]:
+                       steps:Sequence[int],
+                       base_steps:Sequence[int],
+                       splits:Sequence[int|None])->dict[str, np.ndarray]:
     """Fetches the number of events passing a list of cut groups.
-    masks, cuts and weight_columns must have the same number of entries (i.e. cut groups).
-    Within each cut j in cut_group i, masks[i][j] must be a dict[str, np.ndarray] where
-    the key is the name of a source and the value is a binary mask of events passing the
-    the cut j. There must be a value for the given source.
     categories is a list of event categories for the given source to calculate the event
-    count for (at each cut j). To calculate the event count, event weights from the
-    column weight_columns[i] are used and the label is inferred frm cuts[i][j].
-    The output is a dict[str, np.ndaray] where the key is the category and the value a
-    numpy array with size=(Sum[1] over j,i), i.e. total number of cuts.
-    
-    Note: the count _before_ cuts is not calculated by this function. 
+    count for. The output is a dict[str, np.ndaray] where the key is the category and the value a
+    numpy array with size=1+(total number of cuts in steps): the first entry holds the events
+    passing the cut groups base_steps (all events if empty), the following entries the events
+    passing additionally each cut of the cut groups in steps, one after the other. The counts of
+    the cut group steps[i] (and the first entry for i=0) are calculated for the events of the
+    data split splits[i] with the corresponding weights (see get_weight_column()).
 
     Args:
-        masks (list[list[dict[str, np.ndarray]]]): _description_
-        cuts (list[list[Cut]]): _description_
+        cp (CutflowProcessor): processor holding the cuts and masks of the cut groups
         source (DataSource): _description_
         categories (list[str]): _description_
-        weight_columns (list[str]): _description_
+        steps (Sequence[int]): cut groups to count the events after each cut for
+        base_steps (Sequence[int]): cut groups applied before
+        splits (Sequence[int|None]): data split per entry in steps
 
     Returns:
         dict[str, np.ndarray]: _description_
@@ -161,56 +143,46 @@ def counts_by_category(masks:list[list[dict[str, np.ndarray]]],
 
     from zhh import evaluate_categories_ordered
 
-    if weight_column_initial is None:
-        weight_column_initial = weight_columns[0]
+    assert(len(steps) == len(splits))
 
-    n_cuts = 0
-    for i, cut_group in enumerate(cuts):
-        n_cuts += len(cut_group)
-
-    n_categories_tot = 0
+    source_name = source.getName()
+    n_cuts = sum([ len(cp._cuts[step]) for step in steps ])
 
     # if all categories registered in steer[source].items were also plotted, this would be faster:
     # evaluate_categories(source, categories, 'event_category')
 
     ordered_categories = evaluate_categories_ordered(source, categories)
-    n_categories = len(ordered_categories.keys())
 
     categories_2_count:dict[str, np.ndarray] = {}
     for category in ordered_categories:
         categories_2_count[category] = np.zeros(n_cuts + 1)
 
-    n_categories_tot += n_categories
+    # events passing all cuts so far (in all splits)
+    passing = cp.getEventMaskByName(source_name, base_steps)
 
-    # fill initial count
-    weights = source.getStore()[weight_column_initial]
-
-    for i, cut_mask_group in enumerate(masks):
-        for k, category in enumerate(ordered_categories):
-            category_mask = ordered_categories[category]
-            categories_2_count[category][0] = weights[category_mask].sum()
+    store = source.getStore()
+    store.resetView()
 
     # fill the counts in source_2_category_2_count per source/category and cut
     i_cut = 0
-    for i, cut_mask_group in enumerate(masks):
-        weight_prop = weight_columns[i]
-        weights = source.getStore()[weight_prop]
+    for i, (step, split) in enumerate(zip(steps, splits)):
+        weights = store[get_weight_column(split)]
+        split_mask = None if split is None else (store[SPLIT_COLUMN] == split)
 
-        for j, cut_masks in enumerate(cut_mask_group):
-            cut = cuts[i][j]
-            found = False
+        # fill initial count
+        if i == 0:
+            selected = passing if split_mask is None else (passing & split_mask)
 
-            for src_name, cut_mask in cut_masks:
-                if src_name == source.getName():
-                    found = True
-                    break
-            
-            assert(found)
+            for category, category_mask in ordered_categories.items():
+                categories_2_count[category][0] = weights[selected & category_mask].sum()
 
-            for k, category in enumerate(ordered_categories):
-                category_mask = ordered_categories[category]
-                categories_2_count[category][i_cut + 1] = weights[cut_mask & category_mask].sum()
-        
+        for cut_masks in cp._masks[step]:
+            passing = passing & find_entry(cut_masks, source_name)[1]
+            selected = passing if split_mask is None else (passing & split_mask)
+
+            for category, category_mask in ordered_categories.items():
+                categories_2_count[category][i_cut + 1] = weights[selected & category_mask].sum()
+
             i_cut += 1
 
     # print if 0 entries in source_2_category_2_count[source.getName()][category] found
@@ -280,14 +252,15 @@ def get_sources_2_categories(steer:dict, sources:list[DataSource], all_categorie
 
 def calculate_counts_by_category(
         steer:dict,
-        masks,
-        sources:list[DataSource],
+        cp:CutflowProcessor,
         all_categories:list[str],
-        cuts:Sequence[Sequence[Cut]],
-        weight_columns:list[str]):
-    
+        steps:Sequence[int],
+        base_steps:Sequence[int],
+        splits:Sequence[int|None]):
+
     from tqdm.auto import tqdm
 
+    sources = cp.getSources()
     source_2_category_names = get_sources_2_categories(steer, sources, all_categories)
 
     # prepare source_2_counts
@@ -295,7 +268,7 @@ def calculate_counts_by_category(
 
     for source in (pbar := tqdm(sources)):
         pbar.set_description(f'Calculating event count for source {source.getName()} with categories {", ".join(source_2_category_names[source.getName()])}')
-        source_2_counts[source.getName()] = counts_by_category(masks, cuts, source, source_2_category_names[source.getName()], weight_columns=weight_columns)
+        source_2_counts[source.getName()] = counts_by_category(cp, source, source_2_category_names[source.getName()], steps, base_steps, splits)
     
     return source_2_counts, source_2_category_names
 
