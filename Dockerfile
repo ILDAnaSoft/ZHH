@@ -7,10 +7,12 @@ ARG link_repo
 # to point to an already downloaded repo
 
 # blas and lapack are required to compile SGV; libtirpc-devel provides the libtirpc.so link-time symlink: Whizard
-# links its process libraries against -ltirpc at run time; the cutflow tables are rendered with pdflatex
-RUN dnf install -y blas-devel lapack-devel libtirpc-devel \
+# links its process libraries against -ltirpc at run time; SGV's cresgvexe only adds -ltirpc (needed by STDHEP)
+# if `locate libtirpc` finds it, so mlocate is installed and its database built after all packages are in place
+RUN dnf install -y blas-devel lapack-devel libtirpc-devel mlocate \
         texlive-latex texlive-collection-latexrecommended texlive-siunitx texlive-booktabs texlive-amsmath \
-    && dnf clean all
+    && dnf clean all \
+    && updatedb
 
 # use `git fetch --all` later for dev
 RUN if [ ! -z "$branch" ]; then \
