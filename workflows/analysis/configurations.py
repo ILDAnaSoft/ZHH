@@ -54,7 +54,12 @@ class Config_550_llbb_fast_perf(AnalysisConfiguration):
             'nevents': environ.get('DEBUG_NEVENTS', 100_000)
         }
     ]
-    
+
+    # small samples, e.g. for the integration tests (see shell/ci_prepare_sample.sh): generating the two
+    # polarizations with opposite helicities suffices to test the handling of different polarizations
+    if 'DEBUG_NEVENTS' in environ:
+        whizard_options[0]['iters_per_polarization'] = { 'eL.pR': 1, 'eR.pL': 1 }
+
     def sgv_inputs(self, fast_sim_task):
         from hep_workflows.tasks_sim import FastSimSGV
         assert(isinstance(fast_sim_task, FastSimSGV))
