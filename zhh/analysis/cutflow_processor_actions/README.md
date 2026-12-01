@@ -45,7 +45,7 @@ Deriving classes:
 
 ## Implementations
 
-The following list gives an overview of the `CutflowProcessorActions` packaged together with cutflow.
+The following list gives an overview of the `CutflowProcessorActions` packaged together with cutflow. Arguments an action does not accept raise an error when the steering file is parsed (see `CutflowProcessorAction.checkArguments()`).
 
 ### ApplyCuts
 

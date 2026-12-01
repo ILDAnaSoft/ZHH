@@ -405,7 +405,6 @@ actions:
     }
     debug: true
     mva: default_mva
-    split: 0
     check_hash: false
     disabled: false
 
@@ -417,7 +416,6 @@ actions:
       { name: learning_rate, type: float, lower: 0.01, upper: 0.6 }
     ]
     mva: default_mva
-    split: 0
     ntrials: 500
     nprocesses: 50 # on NAF, use some lower value (e.g. 8). on Maxwell, 50 should be OK
     disabled: true

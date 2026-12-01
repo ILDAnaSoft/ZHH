@@ -18,9 +18,34 @@ class CutflowProcessorAction:
     # the affected action
     interruptible = True
 
+    # arguments accepted in addition to the parameters of __init__, e.g. because the
+    # action forwards them to another function (see checkArguments())
+    forwarded_arguments:tuple[str, ...] = ()
+
     def __init__(self, cp:CutflowProcessor, steer:dict):
         self._cp = cp
         self._steer = steer
+
+    @classmethod
+    def checkArguments(cls, arguments:dict):
+        """Raises a ValueError if arguments (e.g. from a steering file) contain any argument the
+        action does not accept, i.e. which is neither a parameter of its __init__ nor listed in
+        forwarded_arguments. This prevents removed or misspelled arguments from being ignored.
+
+        Args:
+            arguments (dict): keyword arguments the action is instantiated with
+        """
+        import inspect
+
+        name = cls.__name__.removesuffix('Action')
+
+        parameters = inspect.signature(cls.__init__).parameters.values()
+        accepted = { parameter.name for parameter in parameters
+                     if parameter.kind in (parameter.POSITIONAL_OR_KEYWORD, parameter.KEYWORD_ONLY) } | set(cls.forwarded_arguments)
+
+        unknown = sorted(set(arguments) - accepted)
+        if len(unknown):
+            raise ValueError(f'{name}: unknown arguments {unknown}. Accepted arguments: {sorted(accepted - {"self", "cp", "steer"})}')
     
     def run(self):
         raise Exception('NotImplemented')

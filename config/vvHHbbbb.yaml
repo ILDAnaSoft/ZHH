@@ -510,7 +510,6 @@ actions:
     }
     debug: true
     mva: default_mva
-    split: 0
     disabled: false
 
   - type: SklearnMulticlassHyperparamTraining
@@ -520,7 +519,6 @@ actions:
       { name: learning_rate, type: float, lower: 0.01, upper: 0.6 }
     ]
     mva: default_mva
-    split: 0
     ntrials: 500
     disabled: true
   # optional:
@@ -622,7 +620,6 @@ actions:
 ###    }
 ###    debug: true
 ###    mva: splitsignal_mva
-###    split: 0
 ###    disabled: false
 ###  - type: SklearnMulticlassInference
 ###    mva: splitsignal_mva

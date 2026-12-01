@@ -2,6 +2,9 @@ from ..CutflowProcessorAction import FileBasedProcessorAction, CutflowProcessor
 import os.path as osp
 
 class CreateCutflowPlotsAction(FileBasedProcessorAction):
+    # passed on to CutflowProcessor.cutflowPlots()
+    forwarded_arguments = ('hist_kwargs', 'plot_options_call', 'signal_categories', 'bins', 'annotate_cut')
+
     def __init__(self, cp:CutflowProcessor, steer:dict, file:str, step_start:int=0, step_end:int=0,
                  steps:list[int]|None=None, **kwargs):
         """Creates the cutflow plots (distribution of the cut variable before each cut and event counts per category).
