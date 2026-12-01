@@ -51,7 +51,8 @@ class SklearnMulticlassInferenceAction(CutflowProcessorAction):
             mask, probas = self.calculateMVAValuesOfSource(source)
             
             # assign and save total signal score to HDF5
-            score = np.zeros(len(mask))
+            # empty is initialized as NaN
+            score = np.nan*np.ones(len(mask))
             score[mask] = probas[:, self._signal_categories].sum(axis=1)
 
             store[self._output_label] = score
@@ -61,7 +62,7 @@ class SklearnMulticlassInferenceAction(CutflowProcessorAction):
             for i, category in enumerate(self._class_names):                
                 signal_label_name = f'{self._output_label}#{category}'
                 
-                score = np.zeros(len(mask), dtype=np.float32)
+                score = np.nan*np.ones(len(mask), dtype=np.float32)
                 score[mask] = probas[:, i]
 
                 store[signal_label_name] = score
