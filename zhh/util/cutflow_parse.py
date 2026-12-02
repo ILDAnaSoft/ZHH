@@ -724,7 +724,10 @@ def cutflow_parse_actions(steer:dict, cp:CutflowProcessor, any_source_reset:bool
             if 'reset_action' in kwargs:
                 del kwargs['reset_action']
             
-            action_instance = action_map[action['type'] + 'Action'](**kwargs)
+            action_class = action_map[action['type'] + 'Action']
+            action_class.checkArguments(kwargs)
+
+            action_instance = action_class(**kwargs)
             if reset:
                 print(f'Resetting action <{action["type"]}> requested. Executing...')
                 if action_instance.complete():

@@ -21,8 +21,9 @@ CVMFS_KEY4HEP = Path('/cvmfs/sw.hsf.org/key4hep')
 TAG = '550-llbb-fast-perf'
 N_EVENTS = 100
 
-# one file per beam polarization, see WhizardSteeringFileConstructor
-N_SAMPLE_FILES = 4
+# one file for each of the beam polarizations eL.pR and eR.pL, which are the only ones generated
+# with DEBUG_NEVENTS (see Config_550_llbb_fast_perf)
+N_SAMPLE_FILES = 2
 
 def pytest_collection_modifyitems(config, items):
     if CVMFS_KEY4HEP.is_dir() and (REPO_ROOT / 'setup.sh').is_file():

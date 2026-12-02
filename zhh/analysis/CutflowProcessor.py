@@ -34,6 +34,19 @@ def find_entry(entries:list[tuple[str, Any]], name:str):
         
     raise Exception(f'Entry <{name}> not found')
 
+# globally defined columns (written by SplitDatasetsAction, used throughout)
+# split: an integer value assining each event to e.g. a training/test/validation dataset
+# weights_split: scaled such that the weights within each split sum up to the full integrated luminosity
+#                i.e. for split in [0,1,2], sum(weights_split) = 3 * sum(weight)
+SPLIT_COLUMN = 'split'
+SPLIT_WEIGHT_COLUMN = 'weights_split'
+
+def get_weight_column(split:int|None)->str:
+    """Returns the column of the event weights to use for the events of a data split: 'weight' for
+    all events (split=None) and SPLIT_WEIGHT_COLUMN for the events of one split. In both cases, the
+    sum of weights corresponds to the full integrated luminosity."""
+    return 'weight' if split is None else SPLIT_WEIGHT_COLUMN
+
 class CutflowProcessor:
     def __init__(self,
                  sources:list[DataSource],
@@ -111,12 +124,14 @@ class CutflowProcessor:
                 import matplotlib as mpl
                 colormap = mpl.colormaps['viridis'].resampled(20) # if full, 20 is needed
         
-        # process():
+        # process(): per cut group (step) and cut, the masks (source name, mask) of the events passing that cut
         self._signal_categories = signal_categories
         self._masks:dict[int, list[list[tuple[str, np.ndarray]]]] = {}
-        self._calc_dicts:dict[int, list[dict[str, tuple[np.ndarray, np.ndarray]]]] = {}
-        self._max_before:dict[int, np.ndarray] = {} # maximum weighted event count accross all categories before cut
-        self._weight_columns:dict[int, str] = {}
+
+        # process(): per cut group (step), the data split a cut group was applied on (None: all events), e.g. 1
+        # for MVA outputs calculated only on the test data. Selections including that cut group are restricted
+        # to this split and use its weights (see resolveSplits()).
+        self._step_splits:dict[int, int|None] = {}
 
         # MVA states including thresholds
         self._mvas:dict[str, MVAState] = {}
@@ -151,241 +166,209 @@ class CutflowProcessor:
         else:
             return -np.sum(weights)
 
-    def process(self, step:int|None=None, cuts:Sequence[ValueCut]|None=None,
-                weight_prop:str='weight', split:int|None=None,
-                step_start:int|None=None,
+    def process(self, step:int|None=None, cuts:Sequence[ValueCut]|None=None, split:int|None=None,
                 cache:str|None='cutflow_presel.pickle'):
-        """Processes a series of n cuts and stores masks for each event in a source
-        with name <src_name> passing the i-th cut in _masks[step][src_name][i],
-        where step is an index denoting the cut group (0 for the preselection; for
-        following cuts, supply an incrementing integer.
-        
-        Also stores, for each passing event, the quantity (of the associated cut)
-        and weight in _calc_dicts[step][src_name][i] = (quantity, weight).
-        
-        For a cut with index i, a mask for AFTER the cut is stored, and an item for
-        calc_dicts is added BEFORE applying the cut, to allow convenient plot-
-        ting of cuts. 
-        
-        Args: 
-            step (int|None, optional): n-th cut group. Use 0 for preselection,
-                1 for the first post-preselection cut group, etc.
-                Defaults to None.
+        """Evaluates the cuts of the cut group step on all events of all sources and stores,
+        for the i-th cut, the masks of the events passing that cut in _masks[step][i] as
+        list of (source name, mask). The masks of a cut group neither depend on other cut
+        groups nor on a data split; they are combined by getEventMasks().
+
+        Args:
+            step (int|None, optional): index of the cut group. Use 0 for the preselection.
+                Defaults to None, i.e. the number of processed cut groups.
             cuts (Sequence[Cut], optional): Defaults to None.
-            weight_prop (str): Defaults to weight.
-            split (int, optional): Cut on the split column. Will be ignored
-                if None. Defaults to None.
+            split (int|None, optional): data split the cuts are meant for, e.g. 1 for cuts on MVA
+                outputs which are only calculated for the test data. Every selection including this
+                cut group is then restricted to that split and uses its weights (see resolveSplits()).
+                The masks themselves are not restricted. Defaults to None (all events).
             cache (str, optional): If a string, will be used as filepath to
-                                    cache the result of the cut in LZMA com-
-                                    pressed pickle format. If None, no file
-                                    will be read (use this to study different
-                                    cut values) 
-            step_start (int, optional): step whose mask to use to infer the
-                                        events to apply these cuts on. If None,
-                                        will use the previous step, i.e. cut
-                                        group.
+                                    cache the masks of the preselection (step 0)
+                                    in pickle format. If None, no file will be
+                                    read (use this to study different cut values).
+                                    Caches of earlier versions hold cumulative
+                                    masks, which give the same results.
 
         Returns:
-            _type_: _description_
+            list[list[tuple[str, np.ndarray]]]: per cut, the masks (source name, mask)
         """
-        
-        from zhh import calc_preselection_by_event_categories
-        from zhh.analysis.DataStore import DataStore
-        from zhh.processes.EventCategories import EventCategories
-                
-        # apply cuts
-        masks = []
-        calc_dicts = []
-        
+
         if cuts is not None:
             if step is None:
                 raise Exception('When supplying cuts, step must be supplied')
-            
+
             self._cuts[step] = cuts
         elif step is None:
-            step = len(self._calc_dicts)
+            step = len(self._masks)
 
-        subsets:dict[str, DataStore] = {}
-        for source in self._sources:
-            source.getStore().resetView()
-            subsets[source.getName()] = source.getStore()
+        self._step_splits[step] = split
 
-        max_before_all = []
-        
         if (step > 0) or cache is None or not osp.isfile(cache):
             # for now, only compute cuts_hash for preselection
             if step == 0:
                 self._cuts_hash = Cut.hash_cuts(list(self._cuts.values())[0])
-            
-            for i, cut in enumerate(self._cuts[step]):
-                flattened = []
+
+            masks:list[list[tuple[str, np.ndarray]]] = []
+
+            # for the printout: events of the split passing all previous cuts of this cut group
+            passing:dict[str, np.ndarray] = {}
+            for source in self._sources:
+                store = source.getStore()
+                store.resetView()
+                passing[source.getName()] = np.ones(len(store), dtype=bool) if split is None else (store[SPLIT_COLUMN] == split)
+
+            for cut in self._cuts[step]:
                 masks_current_cut = []
-                
-                max_before = 0
-                
+
                 for source in self._sources:
                     source_name = source.getName()
-                    subset = subsets[source_name]
-                    
-                    # for post-preselection cuts, use the very last subset as base per default
-                    # if step_start is given, use that
-                    if i == 0 and step > 0:
-                        if step_start is None:
-                            step_start = step - 1
+                    store = source.getStore()
+                    store.resetView()
 
-                        if not step_start in self._masks:
-                            raise Exception('step > 0 requires previous cuts to have been applied already')
-                        
-                        prev_mask = find_entry(self._masks[step_start][-1], source_name)[1]
-                        
-                        # also apply a split, if one is given
-                        if split is not None:
-                            prev_mask = prev_mask & (subset['split'] == split)
+                    mask = np.asarray(cut(store), dtype=bool)
+                    wt = store[get_weight_column(split)]
 
-                        subsets[source_name] = cast(DataStore, subset[prev_mask])
-                        subset = subsets[source_name]
-                    
-                    processes = source.getProcesses()
+                    before = wt[passing[source_name]].sum()
+                    passing[source_name] = passing[source_name] & mask
+                    after = wt[passing[source_name]].sum()
 
-                    mask = cut(subset)
-                    wt = subset[weight_prop]
-                    
-                    before = wt.sum()
-                    max_before = max(max_before, before)
-                    after = wt[mask].sum()
-                    
-                    #categories, counts = weighted_counts_by_categories(subset)
-                    calc_dict = calc_preselection_by_event_categories(subset, processes, quantity=cut.quantity, categories_additional=None, weights=wt, weight_prop=weight_prop)
+                    print(f'{source_name} Processing {cut} before: {before} after {after} ({(after/before if before else 0.):.1%})')
 
-                    # cuts on multiple quantities: store the values of all quantities as array of shape (n_events, n_quantities)
-                    if isinstance(cut, NDimensionalBinnedCut):
-                        calc_dicts_quantities = [ calc_dict ] + [
-                            calc_preselection_by_event_categories(subset, processes, quantity=quantity, categories_additional=None, weights=wt, weight_prop=weight_prop)
-                            for quantity in cut.quantities[1:] ]
-                        
-                        calc_dict = { name: (np.stack([ cd[name][0] for cd in calc_dicts_quantities ], axis=1), calc_dict[name][1]) for name in calc_dict }
-                    
-                    for name in calc_dict:
-                        values, weights = calc_dict[name]
-                        assert(len(values) == len(weights))
-                        
-                        flattened.append((getattr(EventCategories, name), name, values, weights))
-                        
-                    print(f'{source_name} Processing {cut} before: {before} after {after} ({(after/before):.1%})')
-                    
-                    subsets[source_name] = cast(DataStore, subset[mask])
-                    masks_current_cut.append((source_name, subset._mask))
-                
-                max_before_all.append(max_before)
-                selected_sorted = flattened
-                selected_sorted = sorted(selected_sorted, key=self.sorting_key)
-                
-                # construct the final calc dict
-                calc_dict = {}
-                for id, name, values, weights in reversed(selected_sorted):
-                    calc_dict[name] = (values, weights)
-                
+                    masks_current_cut.append((source_name, mask))
+
                 masks.append(masks_current_cut)
-                calc_dicts.append(calc_dict)
-            
+
             self._masks[step] = masks
-            self._calc_dicts[step] = calc_dicts
-            self._max_before[step] = np.array(max_before_all)
-            self._weight_columns[step] = weight_prop
-            
+
             if cache is not None and step == 0:
                 print(f'Storing preselection in cache at {cache}')
                 with open(cache, 'wb') as f:
-                    #f.write(blosc2.compress(pickle.dumps()))
                     pickle.dump({
                         'masks': masks,
-                        'calc_dicts': calc_dicts,
-                        'max_before': self._max_before[step],
                         'cuts_hash': self._cuts_hash,
-                        'cuts': self._cuts,
-                        'weight_columns': self._weight_columns
+                        'cuts': self._cuts
                     }, f)
         else:
             print('Using cached preselection')
             with open(cache, 'rb') as f:
                 data = pickle.load(f)
-                
-                self._masks[step] = data['masks']
-                self._calc_dicts[step] = data['calc_dicts']
-                self._max_before[step] = data['max_before']
 
-                # TODO: Remove if... later (kept for backwards compatability)
-                self._weight_columns[step] = data['weight_columns'][step] if 'weight_columns' in data else 'weight'
+                self._masks[step] = data['masks']
 
                 # TODO: Remove if... (kept for backwards compatability)
                 self._cuts = data['cuts'] if 'cuts' in data else self._cuts
                 self._cuts_hash = data['cuts_hash'] if 'cuts_hash' in data else Cut.hash_cuts(flatten(self._cuts.values()))
-        
-        # reset the view of the sources
-        for source in subsets.values():
-            source.resetView()
 
-        return masks, subsets, calc_dicts
-    
-    def getFinalEventMasks(self, step:int|None=None)->list[tuple[str, np.ndarray]]:
-        """Returns the event masks after the last cut of the cut group step (i.e. *after*
-        that group has been applied; compare getSubsetsAt(), where the step is the group
-        *before* which the events are taken).
-        
-        Args: 
-            step (int|none, optional): n-th cut group. Use 0 for preselection,
-                1 for the first post-preselection cut group, etc. If None,
-                the last available cut group will be used.
-                Defaults to None.
+        # reset the view of the sources
+        for source in self._sources:
+            source.getStore().resetView()
+
+        return self._masks[step]
+
+    def resolveSplits(self, steps:Sequence[int], split:int|None|Sequence[int|None]=None)->list[int|None]:
+        """Resolves the data split of each cut group of a series of cut groups, i.e. of the events passing
+        steps[0] .. steps[i]: the split of a cut group is the one it was processed with (see process()) or the
+        requested one. Once a cut group has a split, all following cut groups inherit it, since their events
+        passed it. A different split of a following cut group (processed with or requested) raises a ValueError.
+
+        Args:
+            steps (Sequence[int]): the cut groups, in this order
+            split (int | None | Sequence[int|None], optional): requested split for all cut groups or one entry
+                per cut group (None: no request). Defaults to None.
 
         Returns:
-            list[tuple[str, np.ndarray]]: list of tuples[name, mask] after
-            the last cut
+            list[int|None]: data split per cut group (None: all events)
         """
-        
-        if step is None:
-            step = len(self._masks)-1
-        
-        if not step in self._masks:
-            raise RuntimeError(f'Cut group <{step} ({"Preselection" if step == 0 else "Post-Preselection/Custom"})> not processed yet. Please call process() first.')
-        
-        return self._masks[step][-1]
-    
-    def getFinalEventMaskByName(self, source_name:str, step:int|None=None)->np.ndarray:
-        """Return the post-preselection event mask for a given source name
-        after the n-th cut group given by step.
+
+        steps = list(steps)
+
+        if isinstance(split, (list, tuple)):
+            if len(split) != len(steps):
+                raise ValueError(f'split must have one entry per step {steps}, got {split}')
+
+            requested = list(split)
+        else:
+            requested = [ cast(int|None, split) ] * len(steps)
+
+        current:int|None = None
+        origin = ''
+        splits:list[int|None] = []
+
+        for step, request in zip(steps, requested):
+            for value, what in [ (self._step_splits.get(step), f'the split of cut group {step}'),
+                                 (request, f'the requested split for cut group {step}') ]:
+                if value is None:
+                    continue
+
+                if current is None:
+                    current, origin = value, what
+                elif value != current:
+                    raise ValueError(f'Inconsistent data splits for cut groups {steps}: {what} is {value}, but {origin} is {current}. '
+                                     'Once a cut group has a split, all following cut groups must have the same split or none.')
+
+            splits.append(current)
+
+        return splits
+
+    def getEffectiveSplit(self, steps:Sequence[int], split:int|None=None)->int|None:
+        """Returns the data split of the events passing all cut groups in steps: the split of the cut
+        groups (see process()) or the requested split. Raises a ValueError if they differ."""
+
+        steps = list(steps)
+        effective = self.resolveSplits(steps)[-1] if len(steps) else None
+
+        if split is not None and effective is not None and split != effective:
+            raise ValueError(f'The requested split {split} differs from the split {effective} of the cut groups {steps}')
+
+        return split if effective is None else effective
+
+    def getEventMaskByName(self, source_name:str, steps:Sequence[int], split:int|None=None)->np.ndarray:
+        """Returns the mask of the events of a source passing all cuts of the cut groups
+        in steps and belonging to their data split (see getEffectiveSplit()).
 
         Args:
             source_name (str): name of the source
-            step (int|none, optional): n-th cut group. See getFinalEventMasks()
-
-        Raises:
-            ValueError: if source name not found in preselection masks
+            steps (Sequence[int]): cut groups whose cuts must be passed, e.g. [0] for the
+                events after the preselection. If empty, all events are selected.
+            split (int | None, optional): requested data split (see SplitDatasetsAction). Must
+                match the split of the cut groups, if any. Defaults to None.
 
         Returns:
-            np.ndarray: the post-preselection event mask for the given source name
+            np.ndarray: boolean mask over all events of the source
         """
-        post_presel_mask = None
-        
-        for name, mask in self.getFinalEventMasks(step=step):
-            if name == source_name:
-                post_presel_mask = mask
-        
-        if post_presel_mask is None:
-            raise ValueError(f"Source {source_name} not found in preselection masks.")
-        
-        return post_presel_mask
-    
-    def snapshotAt(self, columns:list[str], step:int, weight_column:str, split:int|None=None, split_colum:str='split'):
-        """Extracts data for the M requested columns from all sources at a given step (i.e. *after* the cut group
-        step has been applied; step=0 is the preselection. Compare getSubsetsAt(), where the step is the group *before* which
-        the events are taken).
+
+        split = self.getEffectiveSplit(steps, split)
+        store = self.getSource(source_name).getStore()
+        store.resetView()
+
+        mask = np.ones(len(store), dtype=bool)
+
+        for step in steps:
+            if not step in self._masks:
+                raise RuntimeError(f'Cut group <{step}> not processed yet. Please call process() first.')
+
+            for cut_masks in self._masks[step]:
+                mask &= find_entry(cut_masks, source_name)[1]
+
+        if split is not None:
+            mask &= (store[SPLIT_COLUMN] == split)
+
+        return mask
+
+    def getEventMasks(self, steps:Sequence[int], split:int|None=None)->dict[str, np.ndarray]:
+        """Returns, per source name, the mask of the events passing all cuts of the cut
+        groups in steps and belonging to the data split. See getEventMaskByName()."""
+
+        return { source.getName(): self.getEventMaskByName(source.getName(), steps, split) for source in self._sources }
+
+    def snapshotAt(self, columns:list[str], steps:Sequence[int], split:int|None=None):
+        """Extracts data for the M requested columns from all sources for the events passing all
+        cut groups in steps (e.g. [0] for the events after the preselection).
         A split may be used for selecting events, as well. Assuming the total selection includes N entries, the result
         will be:
         - masks: a dictionary of structure source_name => binary mask accross all events
             (i.e. the sum of all masks will be N),
         - data: dict of structure (str) column => np.ndarray of length N with extracted column data and their corresponding data type,
-        - weights: float array of length N with weights extracted from the column weight_column,
+        - weights: float array of length N with the event weights for the split (see get_weight_column()),
         - source_id: uint8 array of length N including the index of the sources the data was extracted from
         - event_id: uint64 array of length N holding the event ID as assigned by cutflow. may be used to find the
             source ROOT/LCIO files using DataSource.whichFiles and the event ID within the file by matching with
@@ -393,10 +376,8 @@ class CutflowProcessor:
 
         Args:
             columns (list[str]): _description_
-            step (int): _description_
-            split (int): _description_
-            weight_column (str): _description_
-            split_colum (str | None, optional): _description_. Defaults to 'split'.
+            steps (Sequence[int]): cut groups whose cuts must be passed
+            split (int | None, optional): data split. Defaults to None.
 
         Returns:
             tuple[
@@ -408,24 +389,13 @@ class CutflowProcessor:
             ]: masks, data, weights, source_id, event_id
         """
 
-        masks:dict[str, np.ndarray] = {}
-        masks_all = self._masks[step][-1]
-        tot_size = 0
+        split = self.getEffectiveSplit(steps, split)
+        weight_column = get_weight_column(split)
+        masks = self.getEventMasks(steps, split)
+        tot_size = sum([ mask.sum() for mask in masks.values() ])
 
         sources = self._sources
 
-        for source in sources:
-            found = False
-
-            for name, mask in masks_all:
-                if name == source.getName():
-                    found = True
-                    break
-                
-            assert(found)
-            masks[name] = (mask & (source.getStore()[split_colum] == split)) if split is not None else mask
-            tot_size += masks[name].sum()
-        
         data_all = {}
         source_id = np.zeros((tot_size), dtype=np.uint8)
         event_id = np.zeros((tot_size), dtype=np.uint64)
@@ -458,30 +428,30 @@ class CutflowProcessor:
 
         return masks, data_all, weights, source_id, event_id
     
-    def cutflowPrint(self, step_start:int=0, step_end:int=0):
-        _, cuts, calc_dicts, __ = self._flattenSteps(step_end, step_start)
-        
+    def cutflowPrint(self, steps:list[int]=[0], base_steps:list[int]|None=None, split:int|None|list[int|None]=None):
+        """Prints the weighted event counts per category before each cut. See resolveSteps()."""
+
+        steps, splits = self.resolveSteps(steps, split, base_steps)
+        cuts, calc_dicts = self.getCutflowCalcDicts(steps, splits, base_steps)
+
         return cutflowPrint(cuts, calc_dicts)
-    
-    def cutflowPlots(self, step_start:int=0, step_end:int|None=None, display:bool=True,
+
+    def cutflowPlots(self, steps:list[int]=[0], display:bool=True,
                     file:str|None='cutflow_plots.pdf',
                     hist_kwargs:dict={}, plot_options_call:dict[str, dict]={},
                     signal_categories:list[str]|None=None, bins:int|np.ndarray=100,
-                    annotate_cut:bool=True, steps:list[int]|None=None):
+                    annotate_cut:bool=True,
+                    base_steps:list[int]|None=None, split:int|None|list[int|None]=None):
         """Creates plots for signal/background separation
         after each cut. When return_last_calc_dict is True, a separate plot
         showing the event count per category after the last cut is created.
         Creates multiple PDF files with the plots.
-        
+
         Args:
-            step_start (int, optional): First cut group to consider.
-                Defaults to 0.
-            step_end (int, optional): Last cut group to consider. If None, will
-                be set to the last cut group, such that all cuts are considered.
-                Defaults to None.
-            steps (list[int], optional): explicit list of cut groups to consider, in this order
-                (e.g. [0, 2] for the preselection followed by cut group 2, skipping group 1). Replaces
-                step_start/step_end if given. Defaults to None.
+            steps (list[int], optional): cut groups to consider, in this order (e.g. [0, 2] for the
+                preselection followed by cut group 2, skipping group 1). Defaults to [0].
+            base_steps (list[int], optional): cut groups applied before, but not shown. See getCutflowCalcDicts().
+            split (int | None | list, optional): data split per shown cut group. See resolveSteps().
             display (bool, optional): whether to display the created plots.
                 Defaults to True.
             file (str): file in which all plots to store
@@ -494,12 +464,11 @@ class CutflowProcessor:
         """
         
         context_and_figures = cutflowPlots(self, f'{self._work_dir}/{file}' if file is not None else None, display,
-                              step_start=step_start,
-                              step_end=step_end if step_end is not None else len(self._cuts)-1,
                               hist_kwargs=hist_kwargs, plot_options_call=plot_options_call,
                               signal_categories=signal_categories,
-                              bins=bins, annotate_cut=annotate_cut, steps=steps)
-        
+                              bins=bins, annotate_cut=annotate_cut, steps=steps,
+                              base_steps=base_steps, split=split)
+
         return context_and_figures
     
     def getPlotContext(self)->PlotContext:
@@ -522,127 +491,169 @@ class CutflowProcessor:
         """
         return self._ild_style
     
-    def _flattenSteps(self, step_end:int|None=None, step_start:int=0, steps:list[int]|None=None):
-        """Concatenated masks, cuts, calc_dicts, and max_before accross
-        multiple cut groups given by step_start and step_end, or by an explicit
-        list of steps (e.g. [0, 2] to skip the cut group 1 that is another branch).
+    def resolveSteps(self, steps:Sequence[int], split:int|None|Sequence[int|None]=None,
+                     base_steps:Sequence[int]|None=None)->tuple[list[int], list[int|None]]:
+        """Validates the selection of cut groups of the cutflow tables/plots and resolves the data split per cut group
+        (see resolveSplits(); the cut groups base_steps come first).
 
         Args:
-            step_end (int, optional): last cut group (inclusive). Ignored if steps is given.
-            step_start (int, optional): first cut group. Defaults to 0. Ignored if steps is given.
-            steps (list[int], optional): the cut groups to concatenate, in this order.
+            steps (Sequence[int]): the cut groups, in this order
+            split (int | None | Sequence[int|None], optional): requested data split for all cut groups, or a list
+                with one entry per cut group. None: the split of the cut group (see process()) or of a previous one,
+                otherwise all events. Defaults to None, which is sufficient if the cut groups were processed with
+                their split (e.g. [None, 1] for the preselection followed by MVA cuts processed with split=1).
+            base_steps (Sequence[int], optional): cut groups applied before steps. Defaults to None.
 
         Returns:
-            _type_: _description_
+            tuple[list[int], list[int|None]]: steps, data split per step
         """
 
-        if steps is None:
-            assert(step_end is not None)
-            steps = list(range(step_start, step_end+1))
-        
-        for step in steps:
-            assert(step in self._masks and step in self._calc_dicts and step in self._max_before), f'Cut group {step} has not been processed'
-        
-        masks:list[list[tuple[str, np.ndarray]]] = []
-        cuts:Sequence[ValueCut] = []
+        steps = list(steps)
+        base_steps = list(base_steps) if base_steps is not None else []
+
+        if not len(steps):
+            raise ValueError('steps must contain at least one step')
+
+        if len(set(steps)) != len(steps):
+            raise ValueError(f'steps must be unique, got {steps}')
+
+        if len(set(steps) & set(base_steps)):
+            raise ValueError(f'steps {steps} and base_steps {base_steps} must not overlap')
+
+        for step in base_steps + steps:
+            if not (step in self._masks and step in self._cuts):
+                raise RuntimeError(f'Cut group {step} has not been processed (available: {sorted(self._masks.keys())})')
+
+        if isinstance(split, (list, tuple)):
+            if len(split) != len(steps):
+                raise ValueError(f'split must have one entry per step {steps}, got {split}')
+
+            requested = list(split)
+        else:
+            requested = [ cast(int|None, split) ] * len(steps)
+
+        splits = self.resolveSplits(base_steps + steps, [None] * len(base_steps) + requested)[len(base_steps):]
+
+        return steps, splits
+
+    def getCutflowCalcDicts(self, steps:Sequence[int], splits:Sequence[int|None], base_steps:Sequence[int]|None=None
+                            )->tuple[list[ValueCut], list[dict[str, tuple[np.ndarray, np.ndarray]]]]:
+        """Returns the cuts of the cut groups in steps (in this order) and, for each cut, per event category
+        the values of the cut quantity and the weights of the events *before* that cut, i.e. of the events
+        passing the cut groups base_steps, the previous cut groups in steps and the previous cuts of the
+        same cut group, which belong to the data split of the cut group (splits[i] for steps[i]; see
+        get_weight_column() for the weights). For an NDimensionalBinnedCut, the values have the shape
+        (n_events, n_quantities).
+
+        Returns:
+            tuple[list[ValueCut], list[dict[str, tuple[np.ndarray, np.ndarray]]]]: cuts, calc_dicts
+        """
+
+        from zhh import calc_preselection_by_event_categories
+        from zhh.processes.EventCategories import EventCategories
+
+        assert(len(steps) == len(splits))
+
+        passing = self.getEventMasks(base_steps if base_steps is not None else [])
+        cuts:list[ValueCut] = []
         calc_dicts:list[dict[str, tuple[np.ndarray, np.ndarray]]] = []
-        max_before = []
-        
-        for step in steps:
-            masks.extend(self._masks[step])
-            cuts.extend(self._cuts[step])
-            calc_dicts.extend(self._calc_dicts[step])
-            max_before.extend(self._max_before[step])
-        
-        max_before = np.array(max_before)
-        
-        return masks, cuts, calc_dicts, max_before
-    
-    @staticmethod
-    def _resolveBeforeStep(before_step:int|None, step:int|None, caller:str)->int|None:
-        """Handles the deprecated argument step of the methods operating on the state *before* a cut group:
-        returns before_step, or step (with a DeprecationWarning) if only that was given."""
 
-        if step is None:
-            return before_step
+        for step, split in zip(steps, splits):
+            weight_column = get_weight_column(split)
 
-        if before_step is not None:
-            raise ValueError(f'{caller}: before_step and the deprecated argument step cannot both be given')
+            for i, cut in enumerate(self._cuts[step]):
+                flattened = []
 
-        import warnings
-        warnings.warn(f'{caller}: argument <step> is deprecated; use <before_step> (same meaning)', DeprecationWarning, stacklevel=3)
+                for source in self._sources:
+                    source_name = source.getName()
+                    store = source.getStore()
+                    store.resetView()
 
-        return step
+                    selected = passing[source_name] if split is None else (passing[source_name] & (store[SPLIT_COLUMN] == split))
+                    subset = store[selected]
+                    processes = source.getProcesses()
+                    wt = subset[weight_column]
 
-    def getSubsetsAt(self, before_step:int|None=None, split:int|None=None, step:int|None=None)->dict[str, TTreeInterface]:
-        """Returns, for each source, the events *before* the cut group before_step is applied, i.e. after
-        all cut groups 0 .. before_step-1 have been applied. Note that this is shifted by one with respect to
-        getFinalEventMasks() and snapshotAt(), whose step is the cut group *after* which the events are taken.
+                    calc_dict = calc_preselection_by_event_categories(subset, processes, quantity=cut.quantity, categories_additional=None, weights=wt)
+
+                    # cuts on multiple quantities: store the values of all quantities as array of shape (n_events, n_quantities)
+                    if isinstance(cut, NDimensionalBinnedCut):
+                        calc_dicts_quantities = [ calc_dict ] + [
+                            calc_preselection_by_event_categories(subset, processes, quantity=quantity, categories_additional=None, weights=wt)
+                            for quantity in cut.quantities[1:] ]
+
+                        calc_dict = { name: (np.stack([ cd[name][0] for cd in calc_dicts_quantities ], axis=1), calc_dict[name][1]) for name in calc_dict }
+
+                    for name in calc_dict:
+                        values, weights = calc_dict[name]
+                        assert(len(values) == len(weights))
+
+                        flattened.append((getattr(EventCategories, name), name, values, weights))
+
+                    store.resetView()
+                    passing[source_name] = passing[source_name] & find_entry(self._masks[step][i], source_name)[1]
+
+                selected_sorted = sorted(flattened, key=self.sorting_key)
+
+                # construct the final calc dict
+                calc_dict = {}
+                for id, name, values, weights in reversed(selected_sorted):
+                    calc_dict[name] = (values, weights)
+
+                cuts.append(cast(ValueCut, cut))
+                calc_dicts.append(calc_dict)
+
+        return cuts, calc_dicts
+
+    def getSubsetsAt(self, steps:Sequence[int], split:int|None=None)->dict[str, TTreeInterface]:
+        """Returns, for each source, the events passing all cut groups in steps and belonging to
+        the data split. Use steps=[] for all events and e.g. steps=[0] for the events after the
+        preselection.
 
         Args:
-            before_step (int | None, optional): 0: no cuts at all (the full data), 1: after the preselection
-                (cut group 0), 2: after cut group 1 etc. All cut groups before before_step must have been
-                applied (processed) already. None or -1 uses the state after the last processed cut group.
-                Defaults to None.
+            steps (Sequence[int]): cut groups whose cuts must be passed
             split (int | None, optional): if not None, additionally selects events of this data split (see
-                the SplitDatasets action). Only applied if before_step > 0 (ignored for no cuts). Defaults to None.
-            step (int | None, optional): deprecated alias of before_step.
+                the SplitDatasets action). Defaults to None.
 
         Returns:
             dict[str, TTreeInterface]: source name => events
         """
 
-        step = self._resolveBeforeStep(before_step, step, 'getSubsetsAt')
-
-        if step == None or step == -1:
-            step = len(self._masks)
-        
         subsets = {}
         for source in self._sources:
+            mask = self.getEventMaskByName(source.getName(), steps, split)
+
             store = source.getStore()
             store.resetView()
-            subsets[source.getName()] = store
+            subsets[source.getName()] = store[mask]
 
-        for source_name, subset in subsets.items():  
-            if step > 0:
-                if not (step - 1) in self._masks:
-                    raise Exception('step > 0 requires previous cuts to have been applied already')
-                
-                prev_mask = find_entry(self._masks[step - 1][-1], source_name)[1]
-                
-                # also apply a split, if one is given
-                if split is not None:
-                    prev_mask = prev_mask & (subset['split'] == split)
-
-                subsets[source_name] = subset[prev_mask]
-        
         return subsets
-        
-    def getCalcDictAt(self, quantity:str, before_step:int|None=None, split:int|None=None, weight_prop:str='weight', step:int|None=None)->dict[str, tuple[np.ndarray, np.ndarray]]:
-        """Returns, per event category, the values of a quantity and the event weights for the events before the
-        cut group before_step is applied. See getSubsetsAt() for the meaning of before_step and split.
+
+    def getCalcDictAt(self, quantity:str, steps:Sequence[int], split:int|None=None)->dict[str, tuple[np.ndarray, np.ndarray]]:
+        """Returns, per event category, the values of a quantity and the event weights for the events
+        passing all cut groups in steps and belonging to the data split. See getSubsetsAt().
 
         Args:
             quantity (str): column to extract
-            before_step (int | None, optional): see getSubsetsAt(). Defaults to None.
+            steps (Sequence[int]): see getSubsetsAt()
             split (int | None, optional): see getSubsetsAt(). Defaults to None.
-            weight_prop (str, optional): column holding the event weights. Defaults to 'weight'.
-            step (int | None, optional): deprecated alias of before_step.
 
         Returns:
             dict[str, tuple[np.ndarray, np.ndarray]]: event category => (values, weights)
         """
 
         from zhh import EventCategories, calc_preselection_by_event_categories
-        
-        subsets = self.getSubsetsAt(before_step=self._resolveBeforeStep(before_step, step, 'getCalcDictAt'), split=split)
+
+        split = self.getEffectiveSplit(steps, split)
+        subsets = self.getSubsetsAt(steps, split)
         flattened = []
-        
-        for src_name, subset in subsets.items():        
+
+        for src_name, subset in subsets.items():
             source = self.getSource(src_name)
             processes = source.getProcesses()
-            
-            calc_dict = calc_preselection_by_event_categories(subset, processes, quantity=quantity, categories_additional=None, weight_prop=weight_prop)
+
+            calc_dict = calc_preselection_by_event_categories(subset, processes, quantity=quantity, categories_additional=None,
+                                                              weight_prop=get_weight_column(split))
         
             for name in calc_dict:
                 values, weights = calc_dict[name]
@@ -660,33 +671,29 @@ class CutflowProcessor:
             
         return calc_dict
             
-    def plotAt(self, quantity:str, before_step:int|None=None, split:int|None=None, plotTop9:bool=False,
-               signal_category_names:list[str]|None=None, weight_prop:str='weight', step:int|None=None, **plot_kwargs):
-        """Plots the distribution of a quantity per event category for the events before the cut group
-        before_step is applied (0: no cuts, 1: after the preselection etc., see getSubsetsAt()).
+    def plotAt(self, quantity:str, steps:Sequence[int], split:int|None=None, plotTop9:bool=False,
+               signal_category_names:list[str]|None=None, **plot_kwargs):
+        """Plots the distribution of a quantity per event category for the events passing all cut
+        groups in steps (e.g. [] for no cuts, [0] for after the preselection, see getSubsetsAt()).
 
         Args:
             quantity (str): column to plot
-            before_step (int | None, optional): see getSubsetsAt(). Defaults to None.
+            steps (Sequence[int]): see getSubsetsAt()
             split (int | None, optional): see getSubsetsAt(). Defaults to None.
             plotTop9 (bool, optional): if True, plots the 9 largest background categories one by one together
                 with the signal. Defaults to False (stacked plot of all categories).
             signal_category_names (list[str] | None, optional): categories to treat as signal. Defaults to the
                 signal categories of the CutflowProcessor.
-            weight_prop (str, optional): column holding the event weights. Defaults to 'weight'.
-            step (int | None, optional): deprecated alias of before_step.
             **plot_kwargs: passed on to plot_combined_hist() (or plotCalcDictTopN() if plotTop9)
         """
-        
-        step = self._resolveBeforeStep(before_step, step, 'plotAt')
-        
+
         from zhh import plot_combined_hist
         from zhh.processes.EventCategories import EventCategories
 
         signal_category_names = [EventCategories.inverted[cat] for cat in self._signal_categories] if signal_category_names is None else signal_category_names
 
         #plot_kwargs['ild_style_kwargs']['title_postfix'] = rf' before cut on ${cut.formula(unit=plot_kwargs["xunit"] if ("xunit" in plot_kwargs) else None)}$'
-        calc_dict = self.getCalcDictAt(quantity, before_step=step, split=split, weight_prop=weight_prop)
+        calc_dict = self.getCalcDictAt(quantity, steps, split)
 
         # stacked plot
         if not plotTop9:
@@ -717,19 +724,20 @@ class CutflowProcessor:
         self._mvas[name] = MVAState(features=features, classes=classes, label_name=label_name,
                                     mva_file=mva_file, threshold=threshold)
 
-def cutflowPlots(cp:CutflowProcessor, output_file:str|None, display:bool=True, step_start:int=0, step_end:int=0,
+def cutflowPlots(cp:CutflowProcessor, output_file:str|None, display:bool=True,
                  hist_kwargs:dict={}, plot_options_call:dict[str, dict]={}, signal_categories:list[str]|None=None, bins:int|np.ndarray=100,
-                 annotate_cut:bool=True, steps:list[int]|None=None):
-    
+                 annotate_cut:bool=True, steps:list[int]=[0], base_steps:list[int]|None=None,
+                 split:int|None|list[int|None]=None):
+
     assert(cp._signal_categories is not None)
-    assert(steps is not None or (step_start in cp._masks and step_end in cp._calc_dicts and step_start in cp._max_before))
-    
+
     from zhh.processes.EventCategories import EventCategories
-    
+
     signal_category_names = [EventCategories.inverted[cat] for cat in cp._signal_categories] if signal_categories is None else signal_categories
-    
-    masks, cuts, calc_dicts, max_before = cp._flattenSteps(step_end, step_start, steps=steps)
-    
+
+    steps, splits = cp.resolveSteps(steps, split, base_steps)
+    cuts, calc_dicts = cp.getCutflowCalcDicts(steps, splits, base_steps)
+
     return cutflowPlotsFn(signal_category_names,
         cuts,
         calc_dicts,

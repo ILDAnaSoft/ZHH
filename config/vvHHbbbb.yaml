@@ -449,22 +449,18 @@ mvas:
 actions:
   - type: ApplyCuts
     cuts: preselection
-    weight_column: weight
-    split: 0 # split is only read if weight_column is different than the default value 'weight'
     step: 0 # step=0 is always preselection
     cache: '$hypothesis_cutflow_presel.pickle'
   
   - type: CreateCutflowPlots
     file: '$hypothesis_cutflow_preselection_plots.pdf'
     # optional:
-    # step_start: 0
-    # step_end: 0
+    # steps: [0]
     
   - type: CreateCutflowTable
     file: '$hypothesis_cutflow_preselection_table.pdf'
   # optional:
-  # step_start: 0
-  # step_end: 0
+  # steps: [0]
 
   - type: WriteROOTSnapshot
     file: '$hypothesis_inputs.root'
@@ -482,16 +478,13 @@ actions:
   - type: SplitDatasets
     fractions: [ 0.50 ]
     disabled: false
-    # the following two are just here to be explicit and should not be changed
-    split_column: split 
-    wt_split_column: weights_split
 
   # writes out training/testing data
   - type: WriteMVAData
     mva: default_mva
     disabled: false
   # optional:
-  # step: 0
+  # steps: [0]
 
   - type: PrintSplitWeights
     disabled: true
@@ -510,7 +503,6 @@ actions:
     }
     debug: true
     mva: default_mva
-    split: 0
     disabled: false
 
   - type: SklearnMulticlassHyperparamTraining
@@ -520,12 +512,11 @@ actions:
       { name: learning_rate, type: float, lower: 0.01, upper: 0.6 }
     ]
     mva: default_mva
-    split: 0
     ntrials: 500
     disabled: true
   # optional:
   # clf_prop: clf
-  # step: 0
+  # steps: [0]
 
 
   - type: SklearnMulticlassInference
@@ -534,7 +525,7 @@ actions:
     disabled: false
   # optional:
   # clf_prop: clf
-  # step: 0
+  # steps: [0]
 
   - type: PlotMVAFeatures
     mva: default_mva
@@ -556,56 +547,47 @@ actions:
   - type: ApplyCuts
     cuts: mva_cut
     step: 1
-    split: 1 # use only testing data
-    weight_column: weights_split # use the weights after splitting the dataset
-    split: 1 # use only testing data
-    weight_column: weights_split # use the weights after splitting the dataset
+    split: 1 # MVA outputs are only calculated for the test data
     disabled: false
 
 ####To plot features before mva cut, first apply non-cuts and then create cutflowplots
 ###  - type: ApplyCuts
 ###    cuts: feature_nocut
 ###    step: 1
-###    weight_column: weights 
-###    split: Null 
 ###    disabled: false
 ###  - type: CreateCutflowPlots
 ###    file: '$hypothesis_cutflow_mva_plots_input.pdf'
-###    step_start: 1
-###    step_end: 1
+###    steps: [1]
+###    base_steps: [0] # start with the events after the preselection
 ###    disabled: false
 ####Then apply a zero cut on the mva (<= 0.00001)
 ###  - type: ApplyCuts
 ###    cuts: mva_zero_cut
-###    split: 1 # use only testing data
-###    weight_column: weights_split # use the weights after splitting the dataset
-###    step: 2 
+###    step: 2
+###    split: 1 # MVA outputs are only calculated for the test data
 ###    disabled: false
 ####Apply non-cuts to plot distributions after mva cut
 ###  - type: ApplyCuts
 ###    cuts: mva_nocut
-###    split: 1 # use only testing data
-###    weight_column: weights_split # use the weights after splitting the dataset
 ###    step: 3
+###    split: 1 # MVA outputs are only calculated for the test data
 ###    disabled: false
 ###  - type: ApplyCuts
 ###    cuts: eval_cut
-###    split: 1 # use only testing data
-###    weight_column: weights_split # use the weights after splitting the dataset
 ###    step: 4
+###    split: 1 # MVA outputs are only calculated for the test data
 ###    disabled: false
 ####Create plots for step 1 to 4 
 ###  - type: CreateCutflowPlots
 ###    file: '$hypothesis_cutflow_mva_eval_plots.pdf'
-###    step_start: 1
-###    step_end: 4
+###    steps: [1, 2, 3, 4]
+###    base_steps: [0] # start with the events after the preselection
 ###    disabled: false
 
   - type: ApplyCuts
     cuts: mva_eval_cut
     step: 1
-    split: 1 # use only testing data
-    weight_column: weights_split # use the weights after splitting the dataset
+    split: 1 # MVA outputs are only calculated for the test data
     disabled: true
 
 ###  - type: SplitDatasets
@@ -622,7 +604,6 @@ actions:
 ###    }
 ###    debug: true
 ###    mva: splitsignal_mva
-###    split: 0
 ###    disabled: false
 ###  - type: SklearnMulticlassInference
 ###    mva: splitsignal_mva
@@ -635,26 +616,24 @@ actions:
 ###
   - type: CreateCutflowPlots
     file: '$hypothesis_cutflow_mva_plots.pdf'
-    step_start: 1
-    step_end: 1
+    steps: [1]
+    base_steps: [0] # start with the events after the preselection
     disabled: false
     
   - type: CreateCutflowTable
     file: '$hypothesis_cutflow_mva_table.pdf'
-    step_start: 1
-    step_end: 1
+    steps: [1]
+    base_steps: [0] # start with the events after the preselection
     disabled: false
 
   - type: CreateCutflowPlots
     file: '$hypothesis_cutflow_total_plots.pdf'
-    step_start: 0
-    step_end: 1
+    steps: [0, 1]
     disabled: false
     
   - type: CreateCutflowTable
     file: '$hypothesis_cutflow_total_table.pdf'
-    step_start: 0
-    step_end: 1
+    steps: [0, 1]
     disabled: false
 
 

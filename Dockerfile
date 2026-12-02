@@ -7,7 +7,8 @@ ARG link_repo
 # to point to an already downloaded repo
 
 # blas and lapack are required to compile SGV; libtirpc-devel provides the libtirpc.so link-time symlink: Whizard
-# links its process libraries against -ltirpc at run time; the cutflow tables are rendered with pdflatex
+# links its process libraries against -ltirpc at run time, and SGV needs it for STDHEP (see shell/sgv_install.sh);
+# the cutflow tables are rendered with pdflatex
 RUN dnf install -y blas-devel lapack-devel libtirpc-devel \
         texlive-latex texlive-collection-latexrecommended texlive-siunitx texlive-booktabs texlive-amsmath \
     && dnf clean all
@@ -22,7 +23,8 @@ RUN --security=insecure \
     echo "Checking whether key4hep exists..."; \
     [ -d /cvmfs/sw.hsf.org/key4hep ] && echo "key4hep found" || exit 1;\
     echo "Building image with $(nproc) cores..." && cd /ZHH && bash install.sh --auto; \
-    ls /ZHH/source/lib && echo "ZHH libraries created. Done" || exit 2
+    ls /ZHH/source/lib && echo "ZHH libraries created" || exit 2; \
+    [ -x /ZHH/dependencies/sgv/tests/usesgvlcio.exe ] && echo "SGV executable created. Done" || exit 3
 
 # automount does not clean up its files in /run when a build step ends. If they remain, automount may refuse
 # to start in later steps and in containers ("program is already running") and CVMFS is not available

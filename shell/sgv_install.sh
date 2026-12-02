@@ -126,6 +126,13 @@ sgv_install_action () {
     # run SGV setup, now that the dependencies are set up
     cd $SGV_DIR
 
+    # STDHEP (libFmcfio) needs the xdr functions of libtirpc. cresgvexe only links -ltirpc if
+    # `locate libtirpc` finds the library, which depends on an up-to-date mlocate database and
+    # a working locate (e.g. not in containers or on hosts without mlocate). Ask the compiler instead
+    if grep -q 'if locate libtirpc' cresgvexe; then
+        sed -i -e 's#if locate libtirpc .*$#if [[ "$(${fort95} -print-file-name=libtirpc.so)" == /* ]]#' cresgvexe
+    fi
+
     # Continue without cernlib support? [Y/n]
     # The root-config command exists. Do you want root-dependent features to be used ? (Y/n)
     # The LCIO environment variable is set. Do you want LCIO-dependent features to be used ? (Y/n)
@@ -239,6 +246,15 @@ EOF
     else
         echo ". $SGV_DIR/samples/ld_preload_for_el9" >> "$SGV_DIR/sgvenv.sh"
     fi
+
+    # cresgvexe does not fail if compiling or linking fails
+    local exe
+    for exe in "$SGV_DIR/tests/usesgvlcio.exe" "$SGV_DIR/tests_beamcal_500GeV/usesgvlcio.exe"; do
+        if [ ! -x "$exe" ]; then
+            echo "Critical error: $exe has not been built. Check the output of cresgvexe above"
+            return 4
+        fi
+    done
 }
 
 sgv_install_action "$@"

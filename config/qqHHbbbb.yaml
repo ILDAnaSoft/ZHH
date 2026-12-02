@@ -307,7 +307,7 @@ cuts:
   mva_cuts_lazy: None
 
   # separation of the Z->bb (bbHH dominant) and Z->qq (light qqHH dominant) signal by the sum of the b-tags of all six jets
-  # (see zhh/analysis/DataStore.py): 6 b jets give values > 4. both groups start from the preselection (step_in: 0) and are
+  # (see zhh/analysis/DataStore.py): 6 b jets give values > 4. both groups are used after the preselection (steps [0, 2] and [0, 3]) and are
   # complementary (the value of exactly 4 is a measure-zero overlap for a continuous variable)
   bbHH_dominant:
   - { quantity: sumBTags, operator: gte, value: 4., label: '\Sigma_{b-tags}' }
@@ -368,30 +368,26 @@ mvas:
 actions:
   - type: PlotObservable
     observable: sumBTags
-    before_step: 0 # no cuts applied
+    steps: [] # no cuts applied
     file: '$hypothesis_sumBTags_before_presel.pdf'
 
   - type: ApplyCuts
     cuts: preselection
-    weight_column: weight
     step: 0 # step=0 is always preselection
     cache: '$hypothesis_cutflow_presel.pickle'
 
   - type: PlotObservable
     observable: sumBTags
-    weight_prop: weight
     file: '$hypothesis_sumBTags.pdf'
-    before_step: 1 # after step=0, i.e. preselection (cut group 0)
+    steps: [0] # after the preselection (cut group 0)
   
   # optional:
-  # step_start: 0
-  # step_end: 0
+  # steps: [0]
   - type: CreateCutflowPlots
     file: '$hypothesis_cutflow_preselection_plots.pdf'
     
   # optional:
-  # step_start: 0
-  # step_end: 0
+  # steps: [0]
   - type: CreateCutflowTable
     file: '$hypothesis_cutflow_preselection_table.pdf'
     categories_left: False
@@ -411,13 +407,10 @@ actions:
   # value n is assigned to the remaining events [fraction (1 - sum(all previous values))]
   - type: SplitDatasets
     fractions: [ 0.5 ]
-    # the following two are just here to be explicit and should not be changed
-    split_column: split 
-    wt_split_column: weights_split
     
   # writes out training/testing data
   # optional:
-  # step: 0
+  # steps: [0]
   - type: WriteMVAData
     mva: default_mva
 
@@ -439,12 +432,11 @@ actions:
     }
     debug: true
     mva: default_mva
-    split: 0
     disabled: true
 
   # optional:
   # clf_prop: clf
-  # step: 0
+  # steps: [0]
   - type: SklearnMulticlassHyperparamTraining
     hyperparam_bounds: [
       { name: max_depth, type: int, lower: 3, upper: 7 },
@@ -452,14 +444,13 @@ actions:
       { name: learning_rate, type: float, lower: 0.01, upper: 0.6 }
     ]
     mva: default_mva
-    split: 0
     ntrials: 250
     #nprocesses: 8 # only use 8 CPU cores
     disabled: false
 
   # optional:
   # clf_prop: clf
-  # step: 0
+  # steps: [0]
   - type: SklearnMulticlassInference
     mva: default_mva
     split: 1 # split 0 = train dataset; split 1 = test dataset
@@ -480,9 +471,8 @@ actions:
   - type: PlotMVAOutputs
     mva: default_mva
     file: $hypothesis_mva_output_distributions.pdf
-    step: 0
+    steps: [0]
     split: 1
-    weight_column: weights_split
     signal_categories: [ qqHHbbbb, bbHHbbbb ]
     N_largest: 3
     nbins: 25
@@ -493,50 +483,41 @@ actions:
     cut_group: mva_cuts_lazy
     cut_file: $hypothesis_optimized_mva_cuts.txt
     plot_file: $hypothesis_optimized_mva_cuts.pdf
-    step: 0
+    steps: [0]
     step_out: 1 # optimized cuts are stored at step_out
     split: 1
-    weight_column: weights_split
     signal_categories: [ qqHHbbbb, bbHHbbbb ]
 
   - type: ApplyCuts
     cuts: mva_cuts_lazy
-    step_in: 0
     step: 1
-    split: 1 # use only testing data
-    weight_column: weights_split # use the weights after splitting the dataset
+    split: 1 # MVA outputs are only calculated for the test data
 
-  # note: CreateCutflowPlots cannot be used for step >= 1 since the optimized MVA cut is a
-  # NDimensionalBinnedCut, which is not supported by the cutflow plots (yet)
+  # cutflow plots of the MVA cuts only. for the NDimensionalBinnedCut of the optimized MVA
+  # cut, the distribution of its first quantity is plotted
   #- type: CreateCutflowPlots
   #  file: '$hypothesis_cutflow_mva_plots.pdf'
-  #  step_start: 1
-  #  step_end: 1
+  #  steps: [1]
+  #  base_steps: [0] # start with the events after the preselection
 
   - type: CreateCutflowPlots
     file: '$hypothesis_cutflow_mva_plots.pdf'
-    step_start: 0
-    step_end: 1
+    steps: [0, 1]
 
   - type: CreateCutflowTable
     file: '$hypothesis_cutflow_mva_table.pdf'
-    step_start: 0
-    step_end: 1
+    steps: [0, 1]
     categories_left: False
 
   # bbHH dominant/light qqHH dominant: two parallel cut groups (steps 2 and 3), both applied to the events passing the
-  # preselection (step_in: 0). tables use steps to skip the MVA cut group (step 1). all events (no data split) are used
+  # preselection. tables use steps to skip the MVA cut group (step 1). all events (no data split) are used
   - type: ApplyCuts
     cuts: bbHH_dominant
-    step_in: 0
     step: 2
-    weight_column: weight
 
   - type: ApplyCuts
     cuts: qqHH_dominant
-    step_in: 0
     step: 3
-    weight_column: weight
 
   - type: CreateCutflowTable
     file: '$hypothesis_cutflow_bbHH_dominant_table.pdf'
