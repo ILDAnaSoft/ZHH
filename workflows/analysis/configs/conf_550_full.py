@@ -2,7 +2,7 @@ from hep_workflows import AnalysisConfiguration, configurations
 from typing import TYPE_CHECKING
 from os import environ, path as osp
 import numpy as np
-from zhh import glob_exp
+from zhh.util.glob_exp import glob_exp  # not from zhh: hep_workflows loads these configs while zhh may be partially imported
 
 if TYPE_CHECKING:
     from hep_workflows import RawIndex, AbstractIndex
@@ -23,7 +23,7 @@ class Config_550_llhh_full(AnalysisConfiguration):
     def __init__(self):
         super().__init__()
         
-        self.marlin_constants = {
+        self.constants = {
             'CMSEnergy': 550,
             'LCFIPlusML_ONNX': f'{environ["REPO_ROOT"]}/dependencies/LCFIPlusConfig/onnx/ilc_nnqq_neutrals/ilc_nnqq_neutrals.onnx',
             'LCFIPlusML_JSON': f'{environ["REPO_ROOT"]}/dependencies/LCFIPlusConfig/onnx/ilc_nnqq_neutrals/preprocess.json'
@@ -34,7 +34,7 @@ class Config_250_ftag_full(AnalysisConfiguration):
     sqrt_s = 250
     
     task_kwargs:dict[str, dict] = {
-        'MarlinBaseJob': {
+        'RecoAnaBaseJob': {
             'debug_n_files_to_process': 0, # process all files
             'n_events_max': 0, # process all events
             'steering_file': '$REPO_ROOT/scripts/dev_flavortag_compare.xml',
@@ -58,7 +58,7 @@ class Config_250_ftag_full(AnalysisConfiguration):
     def __init__(self):
         super().__init__()
         
-        self.marlin_constants = {
+        self.constants = {
         'CMSEnergy': 250,
         'LCFIPlusML_ONNX': f'{environ["REPO_ROOT"]}/dependencies/LCFIPlusConfig/onnx/ilc_nnqq_neutrals/ilc_nnqq_neutrals.onnx',
         'LCFIPlusML_JSON': f'{environ["REPO_ROOT"]}/dependencies/LCFIPlusConfig/onnx/ilc_nnqq_neutrals/preprocess.json'

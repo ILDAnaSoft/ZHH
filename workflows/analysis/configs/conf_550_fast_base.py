@@ -1,10 +1,11 @@
 from hep_workflows import AnalysisConfiguration, configurations 
 from hep_workflows.framework import EVENT_SIM_ENUM, RECO_ANA_RUNMODES
+from hep_workflows.utils import ProcessIndex
 
 from typing import TYPE_CHECKING
 from os import environ, path as osp
 import numpy as np
-from zhh import glob_exp
+from zhh.util.glob_exp import glob_exp  # not from zhh: hep_workflows loads these configs while zhh may be partially imported
 
 if TYPE_CHECKING:
     from hep_workflows import RawIndex, AbstractIndex
@@ -14,7 +15,7 @@ def marlin_task_kwargs(reco_steering_file:str='$REPO_ROOT/scripts/prod_reco_run.
     
     def marlin_task_kwargs_factory(task):
         """Used to set task parameters by overwriting properties of the
-        MarlinBaseJob task class. All Reco* and Analysis* tasks inherit
+        RecoAnaBaseJob task class. All Reco* and Analysis* tasks inherit
         from this.
 
         Args:
@@ -186,7 +187,7 @@ def define_configs_550_fast(suffix:str, sgv_options:dict,
         
         def slcio_files(self, raw_index_task: 'AbstractIndex'):        
             raw_index_4f = raw_index_task.input()[1]        
-            samples_4f = np.load(raw_index_4f[1].path)
+            samples_4f = ProcessIndex.read_samples(raw_index_4f[1].path)
             
             semileptonic_processes = list(filter(lambda p: '_sl0' in p, np.unique(samples_4f['process']).tolist()))
 
@@ -350,7 +351,7 @@ def define_configs_550_fast(suffix:str, sgv_options:dict,
         
         def slcio_files(self, raw_index_task: 'AbstractIndex'):
             raw_index_4f = raw_index_task.input()[1]
-            samples_4f = np.load(raw_index_4f[1].path)
+            samples_4f = ProcessIndex.read_samples(raw_index_4f[1].path)
             
             semileptonic_processes = list(filter(lambda p: '_h' in p or '_l' in p, np.unique(samples_4f['process']).tolist()))
 

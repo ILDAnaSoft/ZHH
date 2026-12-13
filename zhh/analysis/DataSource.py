@@ -1,5 +1,5 @@
 from collections.abc import Callable
-from .PreselectionAnalysis import get_w_pol, get_pol_key
+from hep_workflows.utils.preselection_analysis import get_w_pol, get_pol_key, sample_weight
 from ..processes.PolarizationCodes import PolarizationCodes
 from .DataStore import DataStore, ReadonlyWriteAttempt, DataStoreStates
 from zhh.analysis.TTreeInterface import FinalStateCounts
@@ -244,7 +244,7 @@ class DataSource:
                 n_gen = np.sum(mask)
 
                 w_pol = get_w_pol(Pem, Pep)
-                wt = cross_sec * 1000 * self.getIntegratedLuminosity() * w_pol / n_gen
+                wt = sample_weight(cross_sec, (Pem, Pep), n_gen, self.getIntegratedLuminosity())
                 
                 print(f'Process {process_name:12} with Pol e{"L" if Pem == -1 else "R"}.p{"L" if Pep == -1 else "R"}'+
                       f' has {n_gen:9} events xsec={cross_sec:.3E} wt={wt:.4E} (wt_pol={w_pol:.3E})')

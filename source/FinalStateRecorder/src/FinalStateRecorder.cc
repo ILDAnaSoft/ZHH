@@ -229,6 +229,8 @@ void FinalStateRecorder::init()
 
 		m_pTTree->Branch("error_code", &m_error_code);
 		m_pTTree->Branch("final_states", &m_final_states);
+		m_pTTree->Branch("color_flow", &m_color_flow);
+
 		m_pTTree->Branch("final_state_counts", &m_final_state_counts);
 		m_pTTree->Branch("final_state_counts_signed", &m_final_state_counts_signed);
 
@@ -541,9 +543,15 @@ void FinalStateRecorder::clear()
 
 	for (auto const& [key, value] : m_final_state_counts)
 		m_final_state_counts[key] = 0;
+	
+	for (auto const& [key, value] : m_final_state_counts_signed)
+		m_final_state_counts_signed[key] = 0;
 
 	for (auto const& [key, value] : m_higgs_final_state_counts)
 		m_higgs_final_state_counts[key] = 0;
+
+	for (auto const& [key, value] : m_higgs_final_state_counts_signed)
+		m_higgs_final_state_counts_signed[key] = 0;
 
 	m_process = 0;
 	m_n_fermion = 0;
@@ -555,6 +563,7 @@ void FinalStateRecorder::clear()
 	m_event_category_zhh = EVENT_CATEGORY::NONE;
 
 	m_hard_fs_indices.clear();
+	m_color_flow.clear();
 	m_isGoodEvent = true;
 }
 void FinalStateRecorder::processRunHeader( LCRunHeader*  /*run*/) { 
@@ -666,6 +675,10 @@ void FinalStateRecorder::processEvent( EVENT::LCEvent *pLCEvent )
 							throw EVENT::Exception("Exception: UNALLOWED_VALUES");
 					}
 				}
+
+				// save color flow: one {color, anticolor} pair per entry of m_hard_fs_indices
+				// all UNDECAYED bosons are included; i.e. this does NOT include particles from any Higgs decays 
+				resolver->get_color_flow(inputMCParticleCollection, m_hard_fs_indices, m_color_flow);
 
 				for (size_t i = 0; i < m_higgs_final_states.size(); i++) {
 					int particle_pdg = m_higgs_final_states[i];

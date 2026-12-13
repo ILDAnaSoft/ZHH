@@ -101,6 +101,17 @@ class FinalStateResolver {
                 return {};
         };
 
+        virtual void get_color_flow(LCCollection *mcp_collection, const std::vector<int> &hard_fs_indices, std::vector<std::vector<int>> &color_flow) {
+            for (int fs_index: hard_fs_indices) {
+                MCParticle* mcp = (MCParticle*)mcp_collection->getElementAt(fs_index);
+
+                color_flow.push_back({ 
+                    mcp->getColorFlow()[0],
+                    mcp->getColorFlow()[1]
+                });
+            }            
+        }
+
         // MUST be overwritten by deriving class definitions
         virtual std::vector<int> resolve_fs_particle_indices(LCCollection *mcp_collection, bool resolve_higgs = false) = 0;
         virtual std::vector<EVENT::MCParticle*> resolve_fs_particles(LCCollection *mcp_collection, bool resolve_higgs = false) = 0;
