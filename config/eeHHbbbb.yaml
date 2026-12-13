@@ -384,10 +384,14 @@ actions:
       bins: 50
     }
   
-  # data_source: 'kinfit' or (TODO) 'flavortag' or 'hybrid'
-  - type: AttachMatrixElements
+  # ZHH vs ZZH log-likelihood ratio of a zhh.kin_reco model (any descendant of FAKinematicScoringModel). Models with
+  # learned parameters need model_file (from model.save_model())
+  - type: AttachMatrixElementsLL
     output_name: DsigZHH_ZZH
-    data_source: kinfit
+    model_name: Model_MEM_v1
+    model_kwargs: {}
+    # model_file: <path>
+    z_lepton_pdg: 11
     disabled: True
 
   - type: SklearnMulticlassTraining

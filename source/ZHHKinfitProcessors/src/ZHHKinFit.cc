@@ -1,4 +1,6 @@
 #include "ZHHKinFit.h"
+#include <limits>
+#include <algorithm>
 #include <UTIL/PIDHandler.h>
 
 using namespace lcio ;
@@ -111,6 +113,15 @@ ZHHKinFit::ZHHKinFit() :
 			     "Which signature; llbbbb, vvbbbb or qqbbbb",
 			     m_signature,
 			     std::string("llbbbb")
+			     );
+
+  registerProcessorParameter("qqUseAllPermutations",
+			     "qqbbbb only: fit all 45 jet pairings in every event (true) instead of all 45 only for b-tag sum > 4 "
+			     "and otherwise 6 (ZZH) or 3 (ZHH) pairings of the jets sorted by b-tag (false). With true, "
+			     "FitChi2PerPerm has 45 entries in the same order in every event; with false, its length and order "
+			     "depend on the event",
+			     m_qqUseAllPermutations,
+			     false
 			     );
   
   
@@ -283,6 +294,7 @@ void ZHHKinFit::init()
 {
   //	usually a good idea to
   streamlog_out(MESSAGE) << "   init called  " << std::endl;
+  m_nPermsMax = nPermsMax();
   this->Clear();
   m_nRun = 0;
   m_nEvt = 0;
@@ -358,6 +370,8 @@ void ZHHKinFit::init()
   m_pTTree->Branch( "FitProbability" , &m_FitProbability , "FitProbability/F" );
   m_pTTree->Branch( "FitChi2" , &m_FitChi2 , "FitChi2/F" );
   m_pTTree->Branch( "perm" , &m_perm );
+  m_pTTree->Branch( "FitChi2PerPerm" , &m_FitChi2PerPerm );
+  m_pTTree->Branch( "FitErrorCodePerPerm" , &m_FitErrorCodePerPerm );
   m_pTTree->Branch( "PrefitJetFourMomentum", &m_PrefitJetFourMomentum);
   m_pTTree->Branch( "PostfitJetFourMomentum", &m_PostfitJetFourMomentum);
   m_pTTree->Branch( "pullJetEnergy" , &m_pullJetEnergy );
@@ -437,6 +451,8 @@ void ZHHKinFit::Clear()
   m_FitProbability = 0.0;
   m_FitChi2 = 0.0;
   m_perm.clear();
+  m_FitChi2PerPerm.assign(m_nPermsMax, std::numeric_limits<float>::quiet_NaN());
+  m_FitErrorCodePerPerm.assign(m_nPermsMax, -1);
   m_PrefitJetFourMomentum.clear();
   m_PostfitJetFourMomentum.clear();
   m_pullJetEnergy.clear();
@@ -734,6 +750,7 @@ void ZHHKinFit::processEvent( EVENT::LCEvent *pLCEvent )
     woNuFitResult = performqqbbbbFIT( Jets, traceEvent);
   }
   BaseFitter* woNuFitter = woNuFitResult.fitter.get();
+  mergePerPermResults(woNuFitResult);
   
   streamlog_out(MESSAGE) << "Performed fit without neutrino correction" << endl;
   if (!woNuFitResult.fitter) {
@@ -1003,6 +1020,7 @@ void ZHHKinFit::processEvent( EVENT::LCEvent *pLCEvent )
 	fitResult = performqqbbbbFIT( CorrectedJets, traceEvent );
       }
       BaseFitter* fitter = fitResult.fitter.get();
+      mergePerPermResults(fitResult);
       
     
       if (fitter && fitter->getError() == 0) {
@@ -1383,6 +1401,46 @@ void ZHHKinFit::processEvent( EVENT::LCEvent *pLCEvent )
 }
 
 
+size_t ZHHKinFit::nPermsMax() const {
+  // must agree with the perms of performllbbbbFIT, performvvbbbbFIT and performqqbbbbFIT. 0: no fixed length
+  const std::string &h = m_fithypothesis;
+  if (m_signature == "qqbbbb") {
+    // without qqUseAllPermutations the pairings depend on the event (45 if the b-tag sum is > 4, else 6 or 3 of the
+    // jets sorted by b-tag), so entry i has no fixed meaning: write the vectors with the length of the event
+    if (!m_qqUseAllPermutations) return 0;
+    if (h == "ZZH" || h == "ZZHsoft" || h == "ZHH" || h == "ZHHsoft" || h == "EQM") return 45;
+    return 1;
+  }
+  // llbbbb and vvbbbb
+  if (h == "ZZH" || h == "ZZHsoft" || h == "MH") return 6;
+  if (h == "ZHH" || h == "EQM") return 3;
+  return 1;
+}
+
+void ZHHKinFit::mergePerPermResults(const FitResult &fitResult) {
+  // keep, for each jet pairing, the converged fit with the smallest chi2. With a fixed length (m_nPermsMax > 0) the
+  // stored vectors are initialized to NaN / -1 in Clear(); otherwise they get the length of the first fit result
+  const auto &chi2 = fitResult.permChi2;
+  const auto &err = fitResult.permErrorCode;
+  if (m_nPermsMax == 0 && m_FitChi2PerPerm.size() < chi2.size()) {
+    m_FitChi2PerPerm.resize(chi2.size(), std::numeric_limits<float>::quiet_NaN());
+    m_FitErrorCodePerPerm.resize(chi2.size(), -1);
+  }
+  if (chi2.size() > m_FitChi2PerPerm.size()) {
+    streamlog_out(ERROR) << "ZHHKinFit: " << chi2.size() << " jet pairings, but nPermsMax() = " << m_FitChi2PerPerm.size()
+                         << "; FitChi2PerPerm is truncated. Update nPermsMax() to the perms of perform*FIT" << std::endl;
+  }
+  for (size_t i = 0; i < std::min(chi2.size(), m_FitChi2PerPerm.size()); i++) {
+    bool stored_ok = m_FitErrorCodePerPerm[i] == 0;
+    if (err[i] == 0 && (!stored_ok || chi2[i] < m_FitChi2PerPerm[i])) {
+      m_FitChi2PerPerm[i] = chi2[i];
+      m_FitErrorCodePerPerm[i] = 0;
+    } else if (!stored_ok) {
+      m_FitErrorCodePerPerm[i] = err[i];
+    }
+  }
+}
+
 ReconstructedParticle* ZHHKinFit::addNeutrinoCorrection(ReconstructedParticle* jet, pfoVector neutrinos) {
   std::vector< float > jetCovMat = jet->getCovMatrix();
   ROOT::Math::PxPyPzEVector jetFourMomentum(jet->getMomentum()[0],jet->getMomentum()[1],jet->getMomentum()[2], jet->getEnergy());
@@ -1512,6 +1570,8 @@ ZHHKinFit::FitResult ZHHKinFit::performllbbbbFIT( pfoVector jets, pfoVector lept
   double bestProb = -1;
   double bestChi2 = 9999999999999.;
   FitResult bestFitResult;
+  vector<float> permChi2;
+  vector<int> permErrorCode;
 
   assert(jets.size()==4);
   vector<vector<unsigned int>> perms;
@@ -1733,6 +1793,12 @@ ZHHKinFit::FitResult ZHHKinFit::performllbbbbFIT( pfoVector jets, pfoVector lept
     //perform fit: 
     //streamlog_out(MESSAGE) << "chi2 before fit" << calcChi2(fos) << endl; 
     float fitProbability = fitter->fit();
+    if (permChi2.size() != perms.size()) {
+      permChi2.assign(perms.size(), std::numeric_limits<float>::quiet_NaN());
+      permErrorCode.assign(perms.size(), -1);
+    }
+    permErrorCode[iperm] = fitter->getError();
+    if (fitter->getError() == 0) permChi2[iperm] = fitter->getChi2();
     //streamlog_out(MESSAGE) << "chi2 after fit (from fitter)" << fitter->getChi2() << endl; 
     //streamlog_out(MESSAGE) << "chi2 after fit (from calcchi2)" << (dynamic_pointer_cast<NewFitterGSL>(fitter))->calcChi2() << endl; 
     //streamlog_out(MESSAGE) << "chi2 after fit (from fitter)" << fitter->getChi2() << endl; 
@@ -1813,6 +1879,8 @@ ZHHKinFit::FitResult ZHHKinFit::performllbbbbFIT( pfoVector jets, pfoVector lept
   streamlog_out(MESSAGE) << " ================================================= " << std::endl ;
   streamlog_out(MESSAGE) << "Converged on best fit with probability " << bestProb << endl;
   streamlog_out(MESSAGE) << " ================================================= " << std::endl ;
+  bestFitResult.permChi2 = permChi2;
+  bestFitResult.permErrorCode = permErrorCode;
   return bestFitResult;
 }
 
@@ -1867,6 +1935,8 @@ ZHHKinFit::FitResult ZHHKinFit::performvvbbbbFIT( pfoVector jets, bool traceEven
   double bestProb = -1;
   double bestChi2 = 9999999999999.;
   FitResult bestFitResult;
+  vector<float> permChi2;
+  vector<int> permErrorCode;
 
   assert(jets.size()==4);
   vector<vector<unsigned int>> perms;
@@ -2093,6 +2163,12 @@ ZHHKinFit::FitResult ZHHKinFit::performvvbbbbFIT( pfoVector jets, bool traceEven
     //perform fit: 
     //streamlog_out(MESSAGE) << "chi2 before fit" << calcChi2(fos) << endl; 
     float fitProbability = fitter->fit();
+    if (permChi2.size() != perms.size()) {
+      permChi2.assign(perms.size(), std::numeric_limits<float>::quiet_NaN());
+      permErrorCode.assign(perms.size(), -1);
+    }
+    permErrorCode[iperm] = fitter->getError();
+    if (fitter->getError() == 0) permChi2[iperm] = fitter->getChi2();
     //streamlog_out(MESSAGE) << "chi2 after fit (from fitter)" << fitter->getChi2() << endl; 
     //streamlog_out(MESSAGE) << "chi2 after fit (from calcchi2)" << (dynamic_pointer_cast<NewFitterGSL>(fitter))->calcChi2() << endl; 
     //streamlog_out(MESSAGE) << "chi2 after fit (from fitter)" << fitter->getChi2() << endl; 
@@ -2155,6 +2231,8 @@ ZHHKinFit::FitResult ZHHKinFit::performvvbbbbFIT( pfoVector jets, bool traceEven
   streamlog_out(MESSAGE) << " ================================================= " << std::endl ;
   streamlog_out(MESSAGE) << "Converged on best fit with probability " << bestProb << endl;
   streamlog_out(MESSAGE) << " ================================================= " << std::endl ;
+  bestFitResult.permChi2 = permChi2;
+  bestFitResult.permErrorCode = permErrorCode;
   return bestFitResult;
 }
 
@@ -2180,10 +2258,12 @@ ZHHKinFit::FitResult ZHHKinFit::performqqbbbbFIT( pfoVector jets, bool traceEven
   double bestProb = -1;
   double bestChi2 = 9999999999999.;
   FitResult bestFitResult;
+  vector<float> permChi2;
+  vector<int> permErrorCode;
 
   assert(jets.size()==6);
   vector<vector<unsigned int>> perms;
-  if (m_btagsum > 4) { //assumme bbbbbb i.e. all 45 permutatibs
+  if (m_qqUseAllPermutations || m_btagsum > 4) { //assumme bbbbbb i.e. all 45 permutatibs
     if (m_fithypothesis == "ZZH" || m_fithypothesis == "ZZHsoft") {
       //TO DO: redo permutations for each hypothesis
       //Combinatorics reduces by having same two equivalent mass constraints
@@ -2451,6 +2531,12 @@ ZHHKinFit::FitResult ZHHKinFit::performqqbbbbFIT( pfoVector jets, bool traceEven
     //perform fit: 
     //streamlog_out(MESSAGE) << "chi2 before fit" << calcChi2(fos) << endl; 
     float fitProbability = fitter->fit();
+    if (permChi2.size() != perms.size()) {
+      permChi2.assign(perms.size(), std::numeric_limits<float>::quiet_NaN());
+      permErrorCode.assign(perms.size(), -1);
+    }
+    permErrorCode[iperm] = fitter->getError();
+    if (fitter->getError() == 0) permChi2[iperm] = fitter->getChi2();
     //streamlog_out(MESSAGE) << "chi2 after fit (from fitter)" << fitter->getChi2() << endl; 
     //streamlog_out(MESSAGE) << "chi2 after fit (from calcchi2)" << (dynamic_pointer_cast<NewFitterGSL>(fitter))->calcChi2() << endl; 
     //streamlog_out(MESSAGE) << "chi2 after fit (from fitter)" << fitter->getChi2() << endl; 
@@ -2513,6 +2599,8 @@ ZHHKinFit::FitResult ZHHKinFit::performqqbbbbFIT( pfoVector jets, bool traceEven
   streamlog_out(MESSAGE) << " ================================================= " << std::endl ;
   streamlog_out(MESSAGE) << "Converged on best fit with probability " << bestProb << endl;
   streamlog_out(MESSAGE) << " ================================================= " << std::endl ;
+  bestFitResult.permChi2 = permChi2;
+  bestFitResult.permErrorCode = permErrorCode;
   return bestFitResult;
 }
 

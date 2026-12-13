@@ -379,10 +379,11 @@ actions:
   - type: PrintSplitWeights
     disabled: true
   
-  # data_source: 'kinfit' or (TODO) 'flavortag' or 'hybrid'
-  - type: AttachMatrixElements
+  - type: AttachMatrixElementsLL
     output_name: DsigZHH_ZZH
-    data_source: kinfit
+    model_name: Model_MEM_v1
+    model_kwargs: {}
+    # model_file: <path>
     disabled: True
 
   - type: SklearnMulticlassTraining

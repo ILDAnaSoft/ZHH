@@ -215,7 +215,7 @@ features:
   - { name: ZZH_cosThBeforeFit, tree: KinFitQQ_ZZH, branch: cosThBeforeFit, dtype: float32 }
   - { names: [ kfzhh_mhh, kfzhh_cosz, kfzhh_cos_hh ], tree: EventObservablesQQ, dtype: float32 }
 
-  # MEM: matrix elements are calculated separately, see AttachMatrixElements below
+  # MEM: matrix elements are calculated separately
   #- { names: [
   #      jet1_4v/fCoordinates,
   #      jet2_4v/fCoordinates,
@@ -416,12 +416,6 @@ actions:
 
   - type: PrintSplitWeights
     disabled: true
-
-  # matrix elements are calculated separately; this action is commented out on purpose
-  # data_source: 'kinfit' or (TODO) 'flavortag' or 'hybrid'
-  #- type: AttachMatrixElements
-  #  output_name: DsigZHH_ZZH
-  #  data_source: kinfit
 
   # training with fixed hyperparameters
   - type: SklearnMulticlassTraining
