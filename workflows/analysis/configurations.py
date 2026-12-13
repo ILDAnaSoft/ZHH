@@ -12,10 +12,11 @@
 
 #from analysis.framework import AnalysisConfiguration, zhh_configs
 from hep_workflows import AnalysisConfiguration, configurations
+from hep_workflows.configs.common import whizard_to_sgv_inputs
 from typing import TYPE_CHECKING
 from os import environ, path as osp
 import numpy as np
-from zhh import glob_exp
+from zhh.util.glob_exp import glob_exp  # not from zhh: hep_workflows loads these configs while zhh may be partially imported
 
 if TYPE_CHECKING:
     from hep_workflows.tasks_index import RawIndex, AbstractIndex
@@ -44,12 +45,12 @@ class Config_550_llbb_fast_perf(AnalysisConfiguration):
 
     tag = '550-llbb-fast-perf'
     sqrt_s = 550
-    
+
+    whizard_template_dir = '$REPO_ROOT/workflows/resources/whizard_template'
     whizard_options = [
         {
             'process_name': 'llbb_sl0',
             'process_definition': '',
-            'template_dir': '$REPO_ROOT/workflows/resources/whizard_template',
             'sindarin_file': 'whizard.base550.sin',
             'nevents': environ.get('DEBUG_NEVENTS', 100_000)
         }
@@ -61,27 +62,7 @@ class Config_550_llbb_fast_perf(AnalysisConfiguration):
         whizard_options[0]['iters_per_polarization'] = { 'eL.pR': 1, 'eR.pL': 1 }
 
     def sgv_inputs(self, fast_sim_task):
-        from hep_workflows.tasks_sim import FastSimSGV
-        assert(isinstance(fast_sim_task, FastSimSGV))
-        
-        sgv_inputs = fast_sim_task.input()
-        assert('whizard_event_generation' in sgv_inputs)
-        
-        whiz_outputs = sgv_inputs['whizard_event_generation']['collection']
-        
-        input_files:list[str] = []
-        for i in range(len(whiz_outputs)):
-            input_files.append(whiz_outputs[i][0].path)
-        
-        input_options = [{
-            'global_steering.MAXEV': 999999,
-            'global_generation_steering.CMS_ENE': 550,
-            'external_read_generation_steering.GENERATOR_INPUT_TYPE': 'LCIO',
-            'external_read_generation_steering.INPUT_FILENAMES': 'input.slcio',
-            'analysis_steering.CALO_TREATMENT': 'PERF'
-        }] * len(input_files)
-        
-        return input_files, input_options
+        return whizard_to_sgv_inputs(550, fast_sim_task)
     
     constants = {
         'CMSEnergy': 550,
@@ -96,140 +77,74 @@ class Config_550_llbb_fast_perf(AnalysisConfiguration):
 class Config_500_zh_tau_fast_perf(AnalysisConfiguration):
     tag = '500-zh-tau-fast-perf'
     sqrt_s = 500
-    
+
+    whizard_template_dir = '$REPO_ROOT/workflows/resources/whizard_template'
     whizard_options = [
         { 'process_name': 'zh_e3e3nunu',
          'process_definition': '',
-         'template_dir': '$REPO_ROOT/workflows/resources/whizard_template',
          'sindarin_file': 'whizard.base500.sin',
          'iters_per_polarization': { 'eL.pL': 10, 'eL.pR': 10, 'eR.pL': 10, 'eR.pR': 10 }},
         { 'process_name': 'zh_ddh',
          'process_definition': '',
-         'template_dir': '$REPO_ROOT/workflows/resources/whizard_template',
          'sindarin_file': 'whizard.base500.sin',
          'iters_per_polarization': { 'eL.pL': 10, 'eL.pR': 10, 'eR.pL': 10, 'eR.pR': 10 } },
         { 'process_name': 'zh_uuh',
          'process_definition': '',
-         'template_dir': '$REPO_ROOT/workflows/resources/whizard_template',
          'sindarin_file': 'whizard.base500.sin',
          'iters_per_polarization': { 'eL.pL': 10, 'eL.pR': 10, 'eR.pL': 10, 'eR.pR': 10 } },
         { 'process_name': 'zh_ssh',
          'process_definition': '',
-         'template_dir': '$REPO_ROOT/workflows/resources/whizard_template',
          'sindarin_file': 'whizard.base500.sin',
          'iters_per_polarization': { 'eL.pL': 10, 'eL.pR': 10, 'eR.pL': 10, 'eR.pR': 10 } },
         { 'process_name': 'zh_cch',
          'process_definition': '',
-         'template_dir': '$REPO_ROOT/workflows/resources/whizard_template',
          'sindarin_file': 'whizard.base500.sin',
          'iters_per_polarization': { 'eL.pL': 10, 'eL.pR': 10, 'eR.pL': 10, 'eR.pR': 10 } },
         { 'process_name': 'zh_bbh',
          'process_definition': '',
-         'template_dir': '$REPO_ROOT/workflows/resources/whizard_template',
          'sindarin_file': 'whizard.base500.sin',
          'iters_per_polarization': { 'eL.pL': 10, 'eL.pR': 10, 'eR.pL': 10, 'eR.pR': 10 } },
     ]
-
-    whizard_options = [
-         { 'process_name': 'ww_sl0_tau_only',
-         'process_definition': '',
-         'template_dir': '$REPO_ROOT/workflows/resources/whizard_template',
-         'sindarin_file': 'whizard.base500.sin',
-         'iters_per_polarization': { 'eL.pR': 1 } } # 'eL.pL': 10, 'eL.pR': 10, 'eR.pL': 10, 'eR.pR': 10 } }
-    ]
     
     def sgv_inputs(self, fast_sim_task):
-        from hep_workflows.tasks_sim import FastSimSGV
-        assert(isinstance(fast_sim_task, FastSimSGV))
-        
-        sgv_inputs = fast_sim_task.input()
-        assert('whizard_event_generation' in sgv_inputs)
-        
-        whiz_outputs = sgv_inputs['whizard_event_generation']['collection']
-        
-        input_files:list[str] = []
-        for i in range(len(whiz_outputs)):
-            input_files.append(whiz_outputs[i][0].path)
-        
-        input_options = [{
-            'global_steering.MAXEV': 999999,
-            'global_generation_steering.CMS_ENE': 500,
-            'external_read_generation_steering.GENERATOR_INPUT_TYPE': 'LCIO',
-            'external_read_generation_steering.INPUT_FILENAMES': 'input.slcio',
-            'analysis_steering.CALO_TREATMENT': 'PERF'
-        }] * len(input_files)
-        
-        return input_files, input_options
+        return whizard_to_sgv_inputs(500, fast_sim_task)
     
     constants = { 'CMSEnergy': 500, 'errorflowconfusion': 'False' }
 
 class Config_500_zh10_tau_fast_perf(AnalysisConfiguration):
     tag = '500-zh10-tau-fast-perf'
     sqrt_s = 500
-    
+
+    whizard_template_dir = '$REPO_ROOT/workflows/resources/whizard_template'
     whizard_options = [
         { 'process_name': 'zh_e3e3nunu',
          'process_definition': '',
-         'template_dir': '$REPO_ROOT/workflows/resources/whizard_template',
          'sindarin_file': 'whizard.base500.sin',
          'iters_per_polarization': { 'eL.pR': 200, 'eR.pL': 200 }},
         { 'process_name': 'zh_ddh',
          'process_definition': '',
-         'template_dir': '$REPO_ROOT/workflows/resources/whizard_template',
          'sindarin_file': 'whizard.base500.sin',
          'iters_per_polarization': { 'eL.pR': 200, 'eR.pL': 200 } },
         { 'process_name': 'zh_uuh',
          'process_definition': '',
-         'template_dir': '$REPO_ROOT/workflows/resources/whizard_template',
          'sindarin_file': 'whizard.base500.sin',
          'iters_per_polarization': { 'eL.pR': 200, 'eR.pL': 200 } },
         { 'process_name': 'zh_ssh',
          'process_definition': '',
-         'template_dir': '$REPO_ROOT/workflows/resources/whizard_template',
          'sindarin_file': 'whizard.base500.sin',
          'iters_per_polarization': { 'eL.pR': 200, 'eR.pL': 200 } },
         { 'process_name': 'zh_cch',
          'process_definition': '',
-         'template_dir': '$REPO_ROOT/workflows/resources/whizard_template',
          'sindarin_file': 'whizard.base500.sin',
          'iters_per_polarization': { 'eL.pR': 200, 'eR.pL': 200 } },
         { 'process_name': 'zh_bbh',
          'process_definition': '',
-         'template_dir': '$REPO_ROOT/workflows/resources/whizard_template',
          'sindarin_file': 'whizard.base500.sin',
          'iters_per_polarization': { 'eL.pR': 200, 'eR.pL': 200 } },
     ]
 
-    whizard_options = [
-         { 'process_name': 'ww_sl0_tau_only',
-         'process_definition': '',
-         'template_dir': '$REPO_ROOT/workflows/resources/whizard_template',
-         'sindarin_file': 'whizard.base500.sin',
-         'iters_per_polarization': { 'eL.pR': 10, 'eR.pL': 10 } },         
-    ]
-    
     def sgv_inputs(self, fast_sim_task):
-        from hep_workflows.tasks_sim import FastSimSGV
-        assert(isinstance(fast_sim_task, FastSimSGV))
-        
-        sgv_inputs = fast_sim_task.input()
-        assert('whizard_event_generation' in sgv_inputs)
-        
-        whiz_outputs = sgv_inputs['whizard_event_generation']['collection']
-        
-        input_files:list[str] = []
-        for i in range(len(whiz_outputs)):
-            input_files.append(whiz_outputs[i][0].path)
-        
-        input_options = [{
-            'global_steering.MAXEV': 999999,
-            'global_generation_steering.CMS_ENE': 500,
-            'external_read_generation_steering.GENERATOR_INPUT_TYPE': 'LCIO',
-            'external_read_generation_steering.INPUT_FILENAMES': 'input.slcio',
-            'analysis_steering.CALO_TREATMENT': 'PERF'
-        }] * len(input_files)
-        
-        return input_files, input_options
+        return whizard_to_sgv_inputs(500, fast_sim_task)
     
     constants = { 'CMSEnergy': 500, 'errorflowconfusion': 'False' }
 
@@ -238,7 +153,7 @@ class Config_250_ftag_fast_perf(AnalysisConfiguration):
     sqrt_s = 250
     
     task_kwargs:dict[str, dict] = {
-        'MarlinBaseJob': {
+        'RecoAnaBaseJob': {
             'debug_n_files_to_process': 0, # process all files
             'n_events_max': 0, # process all events
             'steering_file': '$REPO_ROOT/scripts/dev_flavortag_compare.xml',
@@ -271,12 +186,12 @@ class Config_250_ftag_fast_perf(AnalysisConfiguration):
 class Config_550_bbbb_fast_perf(AnalysisConfiguration):
     tag = '550-bbbb-fast-perf'
     sqrt_s = 550
-    
+
+    whizard_template_dir = '$REPO_ROOT/workflows/resources/whizard_template'
     whizard_options = [
         {
             'process_name': 'bbbb_sl0',
             'process_definition': '',
-            'template_dir': '$REPO_ROOT/workflows/resources/whizard_template',
             'sindarin_file': 'whizard.base550.sin',
             'iters_per_polarization': {
                 'eL.pL': 10,
@@ -288,29 +203,9 @@ class Config_550_bbbb_fast_perf(AnalysisConfiguration):
     ]
     
     def sgv_inputs(self, fast_sim_task):
-        from hep_workflows.tasks_sim import FastSimSGV
-        assert(isinstance(fast_sim_task, FastSimSGV))
-        
-        sgv_inputs = fast_sim_task.input()
-        assert('whizard_event_generation' in sgv_inputs)
-        
-        whiz_outputs = sgv_inputs['whizard_event_generation']['collection']
-        
-        input_files:list[str] = []
-        for i in range(len(whiz_outputs)):
-            input_files.append(whiz_outputs[i][0].path)
-        
-        input_options = [{
-            'global_steering.MAXEV': 999999,
-            'global_generation_steering.CMS_ENE': 550,
-            'external_read_generation_steering.GENERATOR_INPUT_TYPE': 'LCIO',
-            'external_read_generation_steering.INPUT_FILENAMES': 'input.slcio',
-            'analysis_steering.CALO_TREATMENT': 'PERF'
-        }] * len(input_files)
-        
-        return input_files, input_options
+        return whizard_to_sgv_inputs(550, fast_sim_task)
     
-    marlin_globals = {  }
+    globals = {  }
     constants = { 'CMSEnergy': 550, 'errorflowconfusion': 'False' }
 
 class Config_550_m125_fast_perf(AnalysisConfiguration):
@@ -368,7 +263,7 @@ class Config_550_n1n1hhnores_fast_perf(AnalysisConfiguration):
         
         return input_files, input_options
     
-    marlin_globals = {  }
+    globals = {  }
     constants = { 'CMSEnergy': 550, 'errorflowconfusion': 'False' }
 
 #print('List of registered configs/tags:')

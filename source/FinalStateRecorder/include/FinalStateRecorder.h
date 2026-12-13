@@ -119,6 +119,8 @@ class FinalStateRecorder : public Processor
 		// data structures
 		
 		std::vector<int> m_final_states{};
+		std::vector<std::vector<int>> m_color_flow{};
+
 		std::map<int, int> m_final_state_counts {
 			{ 1, 0 }, // d
 			{ 2, 0 }, // u

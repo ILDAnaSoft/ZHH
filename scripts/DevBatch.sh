@@ -30,7 +30,7 @@ NEVT2=100
 
 # how many jobs are spawned PER INPUT FILE
 USE_CLUSTER_N_JOBS=200
-USE_CLUSTER_BASEDIR="${DATA_PATH}/DevBatch"
+USE_CLUSTER_BASEDIR="${DEVBATCH_BASEDIR:-${DATA_PATH}/DevBatch}"
 
 # ---------------------------------------------------------------
 

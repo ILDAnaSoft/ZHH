@@ -5,7 +5,7 @@ from tqdm.auto import tqdm
 from collections.abc import Callable
 from copy import deepcopy
 from glob import glob
-from ..analysis.PreselectionAnalysis import set_polarization
+from hep_workflows.utils.preselection_analysis import set_polarization
 from ..analysis.Cuts import EqualCut, GreaterThanEqualCut, LessThanEqualCut, WithinBoundsCut, ValueCut
 from ..analysis.DataSource import DataSource
 from ..processes.event_category_registry import FinalStateDefinition

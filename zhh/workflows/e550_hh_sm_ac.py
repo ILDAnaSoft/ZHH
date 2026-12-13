@@ -19,10 +19,10 @@ carries the whole fac_gh3 dependence this scan measures). Verified against
 the reference: n1n1hh sigma 0.0408 fb vs 0.0407 fb, n23n23hh 0.0500 fb vs
 0.0501 fb, flat  e+ e- -> nu nu-bar h h  record in both.
 
-marlin_task_kwargs and marlin_constants below mirror workflows/analysis/
+marlin_task_kwargs and constants below mirror workflows/analysis/
 configs/conf_550_fast_base.py's Config_550_base (steering_file, expected
 output filenames zhh_reco.slcio/zhh_reco_FinalStateMeta.json/zhh_AIDA.root,
-and ZHH_REPO_ROOT for the LCFIPlus ONNX model paths in prod_reco_run.xml)
+ILDConfigDir for the IsolatedLeptonTagging weights, and ZHH_REPO_ROOT for the LCFIPlus ONNX model paths in prod_reco_run.xml)
 rather than reinventing untested equivalents, since that pattern is already
 proven against the same steering files in production.
 
@@ -36,8 +36,8 @@ hep_workflows/load_plugins.py), so no --module flag is needed, e.g.:
 from os import environ
 
 from hep_workflows.framework import AnalysisConfiguration, configurations
-from hep_workflows.tasks_sim import FastSimSGV
 from hep_workflows.utils.types import WhizardOption, SGVOptions
+from hep_workflows.configs.common import whizard_to_sgv_inputs
 
 
 TEMPLATE_DIR = '$REPO_ROOT/workflows/resources/whizard_template'
@@ -61,7 +61,6 @@ def _whizard_options(kappa_lambda: float) -> list[WhizardOption]:
                 f'fac_gh3 = {kappa_lambda}\n'
                 'process n1n1hh = e1,E1 => n1, N1, h, h { $omega_flags = "-model:constant_width" }'
             ),
-            'template_dir': TEMPLATE_DIR,
             'sindarin_file': SINDARIN_FILE,
             'iters_per_polarization': dict(CONTRIBUTING_POLARIZATIONS),
             'nevents': EVENTS_PER_ITERATION,
@@ -76,7 +75,6 @@ def _whizard_options(kappa_lambda: float) -> list[WhizardOption]:
                 'alias not_nu_e = n2:n3:N2:N3\n'
                 'process n23n23hh = e1,E1 => not_nu_e, not_nu_e, h, h { $omega_flags = "-model:constant_width" }'
             ),
-            'template_dir': TEMPLATE_DIR,
             'sindarin_file': SINDARIN_FILE,
             'iters_per_polarization': dict(CONTRIBUTING_POLARIZATIONS),
             'nevents': EVENTS_PER_ITERATION,
@@ -85,22 +83,7 @@ def _whizard_options(kappa_lambda: float) -> list[WhizardOption]:
 
 
 def _sgv_inputs(self, fast_sim_task) -> tuple[list[str], list[SGVOptions]]:
-    assert isinstance(fast_sim_task, FastSimSGV)
-
-    inputs = fast_sim_task.input()
-    assert 'whizard_event_generation' in inputs
-
-    whiz_outputs = inputs['whizard_event_generation']['collection']
-    input_files = [whiz_outputs[i][0].path for i in range(len(whiz_outputs))]
-    input_options: list[SGVOptions] = [{
-        'global_steering.MAXEV': 999999,
-        'global_generation_steering.CMS_ENE': 550,
-        'external_read_generation_steering.GENERATOR_INPUT_TYPE': 'LCIO',
-        'external_read_generation_steering.INPUT_FILENAMES': 'input.slcio',
-        'analysis_steering.CALO_TREATMENT': 'PERF',
-    }] * len(input_files)
-
-    return input_files, input_options
+    return whizard_to_sgv_inputs(550, fast_sim_task)
 
 
 def _marlin_task_kwargs(task) -> dict:
@@ -130,9 +113,16 @@ def _marlin_task_kwargs(task) -> dict:
 class _E550VVHHKlBaseConfig(AnalysisConfiguration):
     sqrt_s = 550.
     sgv_inputs = _sgv_inputs
-    task_kwargs = {'MarlinBaseJob': _marlin_task_kwargs}
-    marlin_globals = {}
-    marlin_constants = {'CMSEnergy': 550, 'errorflowconfusion': 'False', 'ZHH_REPO_ROOT': environ['REPO_ROOT']}
+    task_kwargs = {
+        'RecoAnaBaseJob': _marlin_task_kwargs,
+        # the key4hep release (Whizard 3.1.4) the existing samples were generated with; the Whizard version is part of
+        # the output names and integration keys, so another release would generate all samples again
+        'WhizardEnvironment': {'whizard_setup': 'source /cvmfs/sw.hsf.org/key4hep/setup.sh -r 2024-10-03'},
+    }
+    globals = {}
+    constants = {'CMSEnergy': 550, 'errorflowconfusion': 'False', 'ZHH_REPO_ROOT': environ['REPO_ROOT'], 'ILDConfigDir': environ['ILD_CONFIG_DIR']}
+
+    whizard_template_dir = TEMPLATE_DIR
 
 
 class E550VVHHKlM5FastPerfConfig(_E550VVHHKlBaseConfig):
@@ -144,6 +134,13 @@ class E550VVHHKlM2FastPerfConfig(_E550VVHHKlBaseConfig):
     tag = '550-vvhh-kl-2-fast-perf'
     whizard_options = _whizard_options(-2)
 
+    constants = {**_E550VVHHKlBaseConfig.constants, 'throwOnBadEvent': 'false'}
+
+class E550VVHHKl0FastPerfConfig(_E550VVHHKlBaseConfig):
+    tag = '550-vvhh-kl0-fast-perf'
+    whizard_options = _whizard_options(0.)
+
+    constants = {**_E550VVHHKlBaseConfig.constants, 'throwOnBadEvent': 'false'}
 
 class E550VVHHKl0p5FastPerfConfig(_E550VVHHKlBaseConfig):
     tag = '550-vvhh-kl0.5-fast-perf'
@@ -159,6 +156,8 @@ class E550VVHHKl1p5FastPerfConfig(_E550VVHHKlBaseConfig):
     tag = '550-vvhh-kl1.5-fast-perf'
     whizard_options = _whizard_options(1.5)
 
+    constants = {**_E550VVHHKlBaseConfig.constants, 'throwOnBadEvent': 'false'}
+
 
 class E550VVHHKl4FastPerfConfig(_E550VVHHKlBaseConfig):
     tag = '550-vvhh-kl4-fast-perf'
@@ -173,6 +172,7 @@ class E550VVHHKl7FastPerfConfig(_E550VVHHKlBaseConfig):
 for _cfg_cls in (
     E550VVHHKlM5FastPerfConfig,
     E550VVHHKlM2FastPerfConfig,
+    E550VVHHKl0FastPerfConfig,
     E550VVHHKl0p5FastPerfConfig,
     E550VVHHKl1p0FastPerfConfig,
     E550VVHHKl1p5FastPerfConfig,

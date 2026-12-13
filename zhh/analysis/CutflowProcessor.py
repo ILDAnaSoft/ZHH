@@ -1050,7 +1050,7 @@ def significant_digits(num:float|int, ndigits=3):
     return f'${num:.{ndigits}}$'
 
 def calc_cross_section(analysis:DataSource, process:str):
-    from zhh import combined_cross_section
+    from hep_workflows.utils.preselection_analysis import combined_cross_section
     return combined_cross_section(analysis.getProcesses(), process)
 
 def evaluate_categories(source:DataSource, categories:list[str], category_column:str)->dict[str, np.ndarray]:

@@ -1,6 +1,6 @@
-from zhh.common import get_raw_files, default_locations
-from zhh.plot import *
+# zhh.util must come first: the subpackages import each other in this order (zhh.util -> zhh.analysis -> zhh.plot)
 from zhh.util import *
+from zhh.plot import *
 from zhh.processes import *
 from zhh.data import *
 from zhh.analysis import *

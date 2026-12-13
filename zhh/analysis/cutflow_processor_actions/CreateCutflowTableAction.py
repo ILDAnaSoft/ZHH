@@ -305,7 +305,8 @@ def cutflowTableFn(source_2_counts:dict[str, dict[str, np.ndarray]],
                                 if False, rows and columns are transposed. Defaults to True.
     """
     
-    from zhh import combined_cross_section, renderTableFn, renderLatexFn, EventCategories, \
+    from hep_workflows.utils.preselection_analysis import combined_cross_section
+    from zhh import renderTableFn, renderLatexFn, EventCategories, \
         LatexRenderContext
     from ..CutflowProcessor import invert_dict, format_ndigits
     from tqdm.auto import tqdm

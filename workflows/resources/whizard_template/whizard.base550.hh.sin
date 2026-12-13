@@ -125,10 +125,10 @@ $shower_method = "PYTHIA6"
 sample_format = lcio
 ?write_raw = false
 
-n_events = $NEVENTS
+$SIMULATE_ONLY n_events = $NEVENTS
 
-integrate ($PROCESS_NAME) { ?polarized_events = true ?vis_channels = true }
-show(results)
+$INTEGRATE_ONLY integrate ($PROCESS_NAME) { ?polarized_events = true ?vis_channels = true }
+$INTEGRATE_ONLY show(results)
 ?rebuild_events = true
-$sample = "$OUTPUT_NAME"
-simulate ($PROCESS_NAME) { ?polarized_events = true }
+$SIMULATE_ONLY $sample = "$OUTPUT_NAME"
+$SIMULATE_ONLY simulate ($PROCESS_NAME) { ?polarized_events = true }

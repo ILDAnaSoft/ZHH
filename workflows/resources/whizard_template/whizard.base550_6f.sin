@@ -1,0 +1,211 @@
+! 6f SM samples at 550 GeV, as in the E550-TDR_ws.P6f_*.Gwhizard-3_1_5 production (Junping Tian).
+! Merged from master-2.sin, constants.sin, aliases.sin, processes-6f{,-2,-3}.sin, integration-6f.sin,
+! pythia6-parameters.sin and simulation.sin, and checked against the card of process 410018 (P6f_llyyyy, eL.pR).
+! Differences to the originals:
+! - only the process to run is defined (through the placeholder below), so that only this one is compiled;
+!   the originals are listed below as comments
+! - the branches for processes with Higgs are dropped (?is_higgs_process = false in the production)
+! - no sample_split_n_kbytes: the workflow expects exactly one output file per job
+! - circe2 file: the production used 550_Test.circe, which is not available; 550_TDR_ws_ee021.circe is used instead
+! Lines starting with the integrate-only/simulate-only markers are only part of the integration/generation file.
+
+model = SM_CKM
+
+! constants.sin
+  ms = 0 GeV
+  mc = 0 GeV
+  mb = 0 GeV
+  alphas = 1.e-6
+
+! no Higgs contribution in the general SM samples: decoupled by its mass
+  mH = 2000 GeV
+  wH = 10 GeV
+
+! aliases.sin
+# ##################################################################################
+# Aliases for convenient definition of processes
+# ##################################################################################
+
+   alias uq = u:U
+   alias dq = d:D
+   alias cq = c:C
+   alias sq = s:S
+   alias bq = b:B
+#
+   alias electrons = e1:E1
+   alias mus = e2:E2
+   alias taus = e3:E3
+#
+   alias nu_es = n1:N1
+   alias nu_mus = n2:N2
+   alias nu_taus = n3:N3
+#
+   alias quark = u:d:s:c:b:U:D:S:C:B
+ 
+#
+   alias up_type_q = u:c:U:C
+   alias down_type_q = d:s:b:D:S:B
+   alias down_type_d_not_b = d:s:D:S
+   alias not_dq = s:b:S:B
+   alias not_sq = d:b:D:B
+#
+   alias lepton = e1:e2:e3:E1:E2:E3
+   alias not_electron = e2:e3:E2:E3
+#
+   alias neutrino = n1:n2:n3:N1:N2:N3   
+   alias not_nu_e = n2:n3:N2:N3
+   alias not_nu_mu = n1:n3:N1:N3
+   alias not_nu_tau = n1:n2:N1:N2
+
+!   added
+   alias fermions = quark:lepton:neutrino:t:T
+   alias vectorbosons = A:Z:"W+":"W-":g
+
+!   added for 6f
+   alias x = u:c
+   alias y = d:s:b
+   alias X = U:C
+   alias Y = D:S:B
+   alias n = n1:n2:n3
+   alias N = N1:N2:N3   
+   alias l = e2:e3
+   alias L = E2:E3
+
+# ##################################################################################
+
+process_num_id = $PROCESS_NUM_ID
+
+! processes-6f.sin, processes-6f-2.sin, processes-6f-3.sin (reference only)
+! process P6f_llxyyx = e1, E1 => e2+e3, E2+E3, x, Y, y, X     { $omega_flags =  "-model:constant_width" }
+! process P6f_eexyyx = e1, E1 => e1, E1, x, Y, y, X           { $omega_flags =  "-model:constant_width" }
+! process P6f_vvxyyx = e1, E1 => n, N, x, Y, y, X             { $omega_flags =  "-model:constant_width" }
+! process P6f_llxxxx = e1, E1 => e2+e3, E2+E3, x, X, x, X     { $omega_flags =  "-model:constant_width" }
+! process P6f_eexxxx = e1, E1 => e1, E1, x, X, x, X           { $omega_flags =  "-model:constant_width" }
+! process P6f_vvxxxx = e1, E1 => n, N, x, X, x, X             { $omega_flags =  "-model:constant_width" }
+! process P6f_llyyyy = e1, E1 => e2+e3, E2+E3, y, Y, y, Y     { $omega_flags =  "-model:constant_width" }
+! process P6f_eeyyyy = e1, E1 => e1, E1, y, Y, y, Y           { $omega_flags =  "-model:constant_width" }
+! process P6f_vvyyyy = e1, E1 => n, N, y, Y, y, Y             { $omega_flags =  "-model:constant_width" }
+! process P6f_yyxylv = e1, E1 => y, Y, x, Y, e2+e3, N2+N3     { $omega_flags =  "-model:constant_width" }
+! process P6f_yyvlyx = e1, E1 => y, Y, n2+n3, E2+E3, y, X     { $omega_flags =  "-model:constant_width" }
+! process P6f_yyxyev = e1, E1 => y, Y, x, Y, e1, N1           { $omega_flags =  "-model:constant_width" }
+! process P6f_yyveyx = e1, E1 => y, Y, n1, E1, y, X           { $omega_flags =  "-model:constant_width" }
+! process P6f_xxxylv = e1, E1 => x, X, x, Y, e2+e3, N2+N3     { $omega_flags =  "-model:constant_width" }
+! process P6f_xxvlyx = e1, E1 => x, X, n2+n3, E2+E3, y, X     { $omega_flags =  "-model:constant_width" }
+! process P6f_xxxyev = e1, E1 => x, X, x, Y, e1, N1           { $omega_flags =  "-model:constant_width" }
+! process P6f_xxveyx = e1, E1 => x, X, n1, E1, y, X           { $omega_flags =  "-model:constant_width" }
+! process P6f_xxxyyx = e1, E1 => x, X, x, Y, y, X     { $omega_flags =  "-model:constant_width" }
+! process P6f_yyxyyx = e1, E1 => y, Y, x, Y, y, X     { $omega_flags =  "-model:constant_width" }
+! process P6f_xxxxxx = e1, E1 => x, X, x, X, x, X     { $omega_flags =  "-model:constant_width" }
+! process P6f_yyyyyy = e1, E1 => y, Y, y, Y, y, Y     { $omega_flags =  "-model:constant_width" }
+! process P6f_llllll = e1, E1 => e2+e3,E2+E3, e2+e3,E2+E3, e2+e3,E2+E3     { $omega_flags =  "-model:constant_width" }
+! process P6f_llllee = e1, E1 => e2+e3,E2+E3, e2+e3,E2+E3, e1, E1   { $omega_flags =  "-model:constant_width" }
+! process P6f_lleeee = e1, E1 => e2+e3,E2+E3, e1, E1, e1, E1 { $omega_flags =  "-model:constant_width" }
+! process P6f_eeeeee = e1, E1 => e1,E1,e1, E1, e1, E1 { $omega_flags =  "-model:constant_width" }
+! process P6f_vvvvvv = e1, E1 => n, N, n, N, n, N     { $omega_flags =  "-model:constant_width" }
+! process P6f_llvllv = e1, E1 => e2+e3,E2+E3, n,E2+E3, e2+e3, N     { $omega_flags =  "-model:constant_width" }
+! process P6f_llvelv = e1, E1 => e2+e3,E2+E3, n,E1, e2+e3, N     { $omega_flags =  "-model:constant_width" }
+! process P6f_llvlev = e1, E1 => e2+e3,E2+E3, n,E2+E3,e1, N     { $omega_flags =  "-model:constant_width" }
+! process P6f_llveev = e1, E1 => e2+e3,E2+E3, n,E1,e1, N     { $omega_flags =  "-model:constant_width" }
+! process P6f_eeveev = e1, E1 => e1,E1, n,E1,e1, N    { $omega_flags =  "-model:constant_width" }
+! process P6f_eevelv = e1, E1 => e1,E1, n,E1, e2+e3, N    { $omega_flags =  "-model:constant_width" }
+! process P6f_eevlev = e1, E1 => e1,E1, n,E2+E3,e1, N    { $omega_flags =  "-model:constant_width" }
+! process P6f_vvvllv = e1, E1 => n, N, n,E2+E3, e2+e3, N     { $omega_flags =  "-model:constant_width" }
+! process P6f_vvvelv = e1, E1 => n, N, n,E1, e2+e3, N     { $omega_flags =  "-model:constant_width" }
+! process P6f_vvvlev = e1, E1 => n, N, n,E2+E3,e1, N     { $omega_flags =  "-model:constant_width" }
+! process P6f_vvveev = e1, E1 => n, N, n,E1,e1, N     { $omega_flags =  "-model:constant_width" }
+! process P6f_vllvxx = e1, E1 => n,E2+E3, e2+e3, N, x, X     { $omega_flags =  "-model:constant_width" }
+! process P6f_velvxx = e1, E1 => n,E1, e2+e3, N, x, X     { $omega_flags =  "-model:constant_width" }
+! process P6f_vlevxx = e1, E1 => n,E2+E3,e1, N, x, X     { $omega_flags =  "-model:constant_width" }
+! process P6f_veevxx = e1, E1 => n,E1,e1, N, x, X     { $omega_flags =  "-model:constant_width" }
+! process P6f_llllxx = e1, E1 => e2+e3,E2+E3, e2+e3,E2+E3, x, X     { $omega_flags =  "-model:constant_width" }
+! process P6f_lleexx = e1, E1 => e2+e3,E2+E3,e1,E1, x, X     { $omega_flags =  "-model:constant_width" }
+! process P6f_eeeexx = e1, E1 => e1,E1,e1,E1, x, X    { $omega_flags =  "-model:constant_width" }
+! process P6f_vvvvxx = e1, E1 => n, N, n, N, x, X     { $omega_flags =  "-model:constant_width" }
+! process P6f_vllvyy = e1, E1 => n,E2+E3, e2+e3, N, y, Y     { $omega_flags =  "-model:constant_width" }
+! process P6f_velvyy = e1, E1 => n,E1, e2+e3, N, y, Y     { $omega_flags =  "-model:constant_width" }
+! process P6f_vlevyy = e1, E1 => n,E2+E3,e1, N, y, Y     { $omega_flags =  "-model:constant_width" }
+! process P6f_veevyy = e1, E1 => n,E1,e1, N, y, Y     { $omega_flags =  "-model:constant_width" }
+! process P6f_llllyy = e1, E1 => e2+e3,E2+E3, e2+e3,E2+E3, y, Y     { $omega_flags =  "-model:constant_width" }
+! process P6f_lleeyy = e1, E1 => e2+e3,E2+E3,e1,E1, y, Y     { $omega_flags =  "-model:constant_width" }
+! process P6f_eeeeyy = e1, E1 => e1,E1,e1,E1, y, Y    { $omega_flags =  "-model:constant_width" }
+! process P6f_vvvvyy = e1, E1 => n, N, n, N, y, Y     { $omega_flags =  "-model:constant_width" }
+! process P6f_lllvxy = e1, E1 => e2+e3,E2+E3, e2+e3, N, x, Y     { $omega_flags =  "-model:constant_width" }
+! process P6f_llvlyx = e1, E1 => e2+e3,E2+E3, n,E2+E3, y, X     { $omega_flags =  "-model:constant_width" }
+! process P6f_llevxy = e1, E1 => e2+e3,E2+E3,e1, N, x, Y     { $omega_flags =  "-model:constant_width" }
+! process P6f_llveyx = e1, E1 => e2+e3,E2+E3, n,E1, y, X     { $omega_flags =  "-model:constant_width" }
+! process P6f_eelvxy = e1, E1 => e1,E1, e2+e3, N, x, Y    { $omega_flags =  "-model:constant_width" }
+! process P6f_eevlyx = e1, E1 => e1,E1, n,E2+E3, y, X    { $omega_flags =  "-model:constant_width" }
+! process P6f_eeevxy = e1, E1 => e1,E1,e1, N, x, Y    { $omega_flags =  "-model:constant_width" }
+! process P6f_eeveyx = e1, E1 => e1,E1, n,E1, y, X    { $omega_flags =  "-model:constant_width" }
+! process P6f_vvlvxy = e1, E1 => n, N, e2+e3, N, x, Y     { $omega_flags =  "-model:constant_width" }
+! process P6f_vvvlyx = e1, E1 => n, N, n,E2+E3, y, X     { $omega_flags =  "-model:constant_width" }
+! process P6f_vvevxy = e1, E1 => n, N,e1, N, x, Y     { $omega_flags =  "-model:constant_width" }
+! process P6f_vvveyx = e1, E1 => n, N, n,E1, y, X     { $omega_flags =  "-model:constant_width" }
+! process P6f_yycyyc = e1, E1 => y, Y, c, Y, y, C     { $omega_flags =  "-model:constant_width" }
+! process P6f_yycyyu = e1, E1 => y, Y, c, Y, y, U     { $omega_flags =  "-model:constant_width" }
+! process P6f_yyuyyc = e1, E1 => y, Y, u, Y, y, C     { $omega_flags =  "-model:constant_width" }
+! process P6f_yyuyyu = e1, E1 => y, Y, u, Y, y, U     { $omega_flags =  "-model:constant_width" }
+
+$PROCESS_DEFINITION
+
+polarized e1,E1,e2,E2,e3,E3,n1,N1,n2,N2,n3,N3,u,U,d,D,s,S,c,C,b,B,t,T, "W+", "W-", Z, A
+
+?resonance_history = true
+resonance_on_shell_limit =  16
+resonance_on_shell_turnoff =  2
+resonance_background_factor =  1
+
+! integration-6f.sin
+sqrts = 550 GeV
+
+beams = e1, E1 => circe2 => isr,isr
+$circe2_design="ILC"
+$circe2_file = "550_TDR_ws_ee021.circe"
+?circe2_polarized = false
+?isr_recoil = false
+?isr_handler = true
+$isr_handler_mode = "recoil"
+isr_alpha = 0.0072993
+isr_mass = 0.000511 GeV
+beams_pol_density = @($BEAMPOL1), @($BEAMPOL2)
+beams_pol_fraction = 1.0,1.0
+
+real default_Mqq_cut = 10 GeV
+real default_Mll_cut = 10 GeV
+real default_Mla_cut = 4 GeV
+cuts =  all M > default_Mqq_cut [ quark,  quark ] and
+        all M > default_Mll_cut [ lepton, lepton ] and
+        all M < -default_Mll_cut [ incoming e1, e1 ] and
+        all M < -default_Mll_cut [ incoming E1, E1 ]
+
+iterations = 1:500000, 10:500000, 1:1000000
+
+relative_error_goal = 0.01
+
+$integration_method= "vamp2"
+$rng_method= "rng_stream"
+
+! pythia6-parameters.sin
+?ps_fsr_active = true
+?ps_taudec_active = true
+! 0=all, 1=e, 2=mu, 3=pi, 4=rho, 5=a_1, ....
+ps_tauola_dec_mode1 = 0
+ps_tauola_dec_mode2 = 0
+$ps_PYTHIA_PYGIVE = "MSTJ(28)=2;PMAS(25,1)=2000.0;PMAS(25,2)=10.0;MSTJ(41)=2; MSTU(22)=20; PARJ(21)=0.40000; PARJ(41)=0.11000; PARJ(42)=0.52000; PARJ(81)=0.25000;PARJ(82)=1.90000; MSTJ(11)=3; PARJ(54)=-0.03100; PARJ(55)=-0.00200;PARJ(1)=0.08500; PARJ(3)=0.45000; PARJ(4)=0.02500; PARJ(2)=0.31000;PARJ(11)=0.60000; PARJ(12)=0.40000; PARJ(13)=0.72000; PARJ(14)=0.43000;PARJ(15)=0.08000; PARJ(16)=0.08000; PARJ(17)=0.17000; MSTP(3)=1; MSTP(125)=2; MWID(25)=2"
+
+! simulation.sin
+?keep_remnants = true
+?keep_beams = true
+?hadronization_active = true
+$shower_method = "PYTHIA6"
+
+sample_format = lcio
+?write_raw = false
+
+$INTEGRATE_ONLY seed = $SEED
+$INTEGRATE_ONLY integrate ($PROCESS_NAME) {?polarized_events = true}
+$INTEGRATE_ONLY show(results)
+$SIMULATE_ONLY n_events = $NEVENTS
+$SIMULATE_ONLY event_index_offset = $OUTPUT_INDEX * $NEVENTS
+$SIMULATE_ONLY $sample = "$OUTPUT_NAME"
+$SIMULATE_ONLY simulate ($PROCESS_NAME) {?polarized_events = true}

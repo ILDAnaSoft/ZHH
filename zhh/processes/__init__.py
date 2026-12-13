@@ -1,4 +1,5 @@
-from .ProcessIndex import ProcessIndex, lcio_event_count
+# the index of processes and samples is implemented in hep_workflows
+from hep_workflows.utils.ProcessIndex import ProcessIndex, lcio_event_count
 from .PolarizationCodes import PolarizationCodes, parse_polarization_code
 from .event_category_registry import EventCategoryRegistry, EventCategoryDefinition, \
     GlobalEventCategoryRegistry, FinalStateDefinition

@@ -49,8 +49,8 @@ class EventObservablesVV : public EventObservablesBase, public EventObservablesF
 		float m_pjmax6{};
 
 		// ttbar 5j
-		float m_npfosmin5j{};
-		float m_npfosmax5j{};
+		int m_npfosmin5j{};
+		int m_npfosmax5j{};
 		float m_ptjmax5{};
 		float m_pjmax5{};
 
