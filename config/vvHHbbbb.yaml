@@ -489,12 +489,6 @@ actions:
   - type: PrintSplitWeights
     disabled: true
   
-  # data_source: 'kinfit' or (TODO) 'flavortag' or 'hybrid'
-  - type: AttachMatrixElements
-    output_name: DsigZHH_ZZH
-    data_source: kinfit
-    disabled: True
-
   - type: SklearnMulticlassTraining
     hyperparams: {
       max_depth: 5,

@@ -574,6 +574,8 @@
         <parameter name="SLDNeutrinoRelationCollection" type="string" lcioInType="LCRelation">SLDNuLink6</parameter>
         <parameter name="recoNumcNuLinkName" type="string" lcioInType="LCRelation">recoNumcNuLink6</parameter>
         <parameter name="whichSignature" type="string"> qqbbbb </parameter>
+        <!-- fit all 45 jet pairings in every event (fixed FitChi2PerPerm order) -->
+        <parameter name="qqUseAllPermutations" type="bool">true</parameter>
         <parameter name="treeName" type="string">KinFitQQ_NMC</parameter>
 
         <!-- center-of-mass energy (default: 500.) -->
@@ -625,6 +627,8 @@
         <parameter name="SLDNeutrinoRelationCollection" type="string" lcioInType="LCRelation">SLDNuLink6</parameter> 
         <parameter name="recoNumcNuLinkName" type="string" lcioInType="LCRelation">recoNumcNuLink6</parameter> 
         <parameter name="whichSignature" type="string">qqbbbb</parameter> 
+        <!-- fit all 45 jet pairings in every event (fixed FitChi2PerPerm order) -->
+        <parameter name="qqUseAllPermutations" type="bool">true</parameter>
         <parameter name="treeName" type="string">KinFitQQ_solveNu</parameter> 
 
         <!-- center-of-mass energy (default: 500.) --> 
@@ -677,6 +681,8 @@
         <parameter name="SLDNeutrinoRelationCollection" type="string" lcioInType="LCRelation">SLDNuLink6</parameter> 
         <parameter name="recoNumcNuLinkName" type="string" lcioInType="LCRelation">recoNumcNuLink6</parameter> 
         <parameter name="whichSignature" type="string">qqbbbb</parameter> 
+        <!-- fit all 45 jet pairings in every event (fixed FitChi2PerPerm order) -->
+        <parameter name="qqUseAllPermutations" type="bool">true</parameter>
         <parameter name="treeName" type="string">KinFitQQ_ZHH</parameter> 
 
         <!-- center-of-mass energy (default: 500.) --> 
@@ -729,6 +735,8 @@
         <parameter name="SLDNeutrinoRelationCollection" type="string" lcioInType="LCRelation">SLDNuLink6</parameter> 				    	
         <parameter name="recoNumcNuLinkName" type="string" lcioInType="LCRelation">recoNumcNuLink6</parameter> 					    	
         <parameter name="whichSignature" type="string">qqbbbb</parameter> 										    
+        <!-- fit all 45 jet pairings in every event (fixed FitChi2PerPerm order) -->
+        <parameter name="qqUseAllPermutations" type="bool">true</parameter>
         <parameter name="treeName" type="string">KinFitQQ_ZZH</parameter> 										    
     																		    	
         <!-- center-of-mass energy (default: 500.) --> 												    	

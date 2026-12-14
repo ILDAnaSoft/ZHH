@@ -72,6 +72,9 @@ public:
     shared_ptr<BaseFitter> fitter;
     shared_ptr<vector<shared_ptr<BaseHardConstraint>>> constraints;
     shared_ptr<vector<shared_ptr<BaseFitObject>>> fitobjects;
+    // chi2 and error code of each jet pairing tried by the perform*FIT call (NaN if the fit failed)
+    std::vector<float> permChi2{};
+    std::vector<int> permErrorCode{};
   };
   struct JetAndCorrection {
     ReconstructedParticle* particle;
@@ -96,6 +99,11 @@ public:
   std::pair<MCParticle*,ReconstructedParticle*> getMCNeutrino(LCRelationNavigator* NuMCNav,
 							      LCRelationNavigator* SLDNuNav,
 							      EVENT::ReconstructedParticle* neutrino);
+  void mergePerPermResults(const FitResult &fitResult);
+  // number of jet pairings tried by perform*FIT for m_signature and m_fithypothesis, i.e. the length of the
+  // FitChi2PerPerm and FitErrorCodePerPerm branches in every event; 0 if it depends on the event (qqbbbb without
+  // qqUseAllPermutations), then the branches have the length of the event (0 without fit)
+  size_t nPermsMax() const;
   FitResult performllbbbbFIT( pfoVector jets,pfoVector leptons,bool traceEvent);	    
   FitResult performvvbbbbFIT( pfoVector jets,bool traceEvent, LCCollection *inputMCParticleCollection);	    
   FitResult performqqbbbbFIT( pfoVector jets,bool traceEvent);	    
@@ -127,6 +135,8 @@ private:
   std::string m_outputFile{};
   std::string m_treeName{};
   std::string m_fithypothesis{};
+  // qqbbbb: fit all 45 jet pairings in every event instead of the b-tag dependent subset
+  bool m_qqUseAllPermutations{false};
   std::string m_outputLeptonCollection{};
   std::string m_outputJetCollection{};
   std::string m_outputStartLeptonCollection{};
@@ -204,6 +214,13 @@ private:
   float m_FitProbability{};
   float m_FitChi2{};
   std::vector<int> m_perm{};
+  // per jet pairing (order as in the perms of perform*FIT): best chi2 over all neutrino-correction
+  // combinations, NaN if no fit of that pairing converged; error code of the stored fit, else of the last try.
+  // m_nPermsMax entries (NaN / -1 for pairings without a fit, e.g. events without fit), so the branches are regular
+  // arrays; variable length if m_nPermsMax == 0
+  size_t m_nPermsMax{0};
+  std::vector<float> m_FitChi2PerPerm{};
+  std::vector<int> m_FitErrorCodePerPerm{};
   std::vector<ROOT::Math::PxPyPzEVector> m_PrefitJetFourMomentum{};
   std::vector<ROOT::Math::PxPyPzEVector> m_PostfitJetFourMomentum{};
   std::vector<float> m_pullJetEnergy{};

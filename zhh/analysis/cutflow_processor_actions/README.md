@@ -123,9 +123,35 @@ Optional arguments:
 
 TODO
 
-### AttachMatrixElements
+### AttachMatrixElementsLL
 
-TODO
+Attaches the ZHH vs ZZH log-likelihood ratio of a kinematic scoring model of `zhh.kin_reco` (lepton channel) as column `output_name` to the DataStore of each source (and, with `write_components`, the log-likelihoods of both hypotheses). The signal and background hypotheses are `ZHHHypothesisLL` and `ZZHHypothesisLL`; Physsim matrix elements are only evaluated if the model uses them (`Model_MEM_v1`). Events failing `selectEvents()` (no paired leptons, non-finite momenta or flavor tags) get `invalid_output_value`.
+
+The DataStore needs the columns of `KinematicDataChunk.storeKeys()` (4C-fit lepton and jet momenta, jet flavor tags, lepton types) and those the model requires; the corresponding features are listed (commented) in the MEM section of `config/mmHHbbbb.yaml`.
+
+Required arguments:
+
+- (str) `output_name`: name of the column to write
+
+Optional arguments:
+
+- (str) `model_name`: class name of the model, any descendant of `zhh.kin_reco.FAKinematicScoringModel` (`Model_MEM_v1`, ...). Defaults to `Model_MEM_v1`.
+- (dict) `model_kwargs`: keyword arguments of the model constructor, e.g. `{ A: 0.5 }`.
+- (str) `model_file`: file written by `model.save_model()`; required for models with learned parameters (descendants of `FAKinematicParamModel`), which are not fitted by the action. Environment variables are expanded.
+- (list[int]) `steps`: only score the events passing all these cut groups (`[0]` = after the preselection); only their rows are loaded. Defaults to `[]` (all events with valid inputs).
+- (bool) `write_components`: also write the log-likelihoods of the two hypotheses as `<output_name>_zhh` and `<output_name>_zzh` (`<output_name>` = zhh - zzh). Defaults to true.
+- (int) `block_size`: events scored at once; the progress bar advances per block. Defaults to 50000.
+- (bool) `progress`: show the progress bar. Defaults to true.
+- (bool) `overwrite`: overwrite existing output columns in the HDF5 files without asking. Defaults to true.
+- (int) `z_lepton_pdg`: PDG ID of the leptons from the Z decay. Defaults to 13.
+- (int) `propagator_type`, (float) `higgs_width`: Higgs propagator of the Physsim matrix elements. Defaults to 0 (disabled) and 10 GeV.
+- (int) `chunk_size`: events per call of the Physsim code. Defaults to 100000.
+- (float) `invalid_output_value`: value of events that are not scored. Defaults to NaN.
+
+    - type: AttachMatrixElementsLL
+      output_name: DsigZHH_ZZH
+      model_name: Model_MEM_v1
+      model_kwargs: { A: 0.5 }
 
 ### SklearnMulticlassTraining
 
