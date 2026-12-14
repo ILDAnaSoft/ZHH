@@ -85,6 +85,30 @@ Optional arguments:
 
 TODO
 
+### ParticleTransformerInference
+
+Evaluates an exported ParT event classifier (`zhh.nn.ParTEventClassifier`; a directory with `model.json`, `preprocess.json` and `weights.pt`, e.g. written by `scripts/export_model.py` of the ETag_ParT study) for the events passing all cut groups in `steps`, and writes the summed probability of the `signal_labels` classes to the column `output_name`. The input columns (`<Group>_<Feature>`, shape (N, P)) must already be in the DataStore. Events are only scored if every object group of the model has at least one object (e.g. a lepton pair was found); other rows get `invalid_output_value`. Preprocessing is identical to the training. torch is only imported when the action runs; `zhh.nn` itself does not import it.
+
+Required arguments:
+
+- (str) `model_dir`: exported model directory
+- (str) `output_name`: name of the output column
+
+Optional arguments:
+
+- (list[int]) `steps`: the events passing all these cut groups are scored. Defaults to `[0]` (after the preselection).
+- (list[str]) `signal_labels`: classes counted as signal. Defaults to the last label of the model.
+- (bool) `class_outputs`: also write the probability of each class as `<output_name>#<label>`. Defaults to False.
+- (str) `device`: `auto` (cuda if available), `cpu` or `cuda`. Defaults to `auto`.
+- (int) `batch_size`: events per forward pass. Defaults to 4096.
+- (int) `n_threads`: torch CPU threads. Defaults to the torch default.
+- (float) `invalid_output_value`: value of rows that are not scored. Defaults to NaN.
+
+    - type: ParticleTransformerInference
+      model_dir: /data/dust/user/bliewert/ETag_ParT/export/ParT_llhh_llqqh_456jets
+      output_name: ParT_456_llhh
+      signal_labels: [ is_e2e2hh ]
+
 ### PlotMVAFeatures
 
 Creates plots of all the input distributions for MVA training. Uses the data written out by [WriteMVAData](#writemvadata).
