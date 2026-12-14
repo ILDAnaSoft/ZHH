@@ -5,6 +5,7 @@ from .CreateCutflowTableAction import CreateCutflowTableAction
 from .CutGroupProviderInterface import CutGroupProviderInterface
 from .MVAThresholdFinderInterface import MVAThresholdFinderInterface
 from .OptimizeMVANDimensionalAction import OptimizeMVANDimensionalAction
+from .ParticleTransformerInferenceAction import ParticleTransformerInferenceAction
 from .PlotObservableAction import PlotObservableAction
 from .PlotMVAFeaturesAction import PlotMVAFeaturesAction
 from .PlotMVAOutputsAction import PlotMVAOutputsAction
