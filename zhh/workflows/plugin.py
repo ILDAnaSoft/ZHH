@@ -15,3 +15,4 @@ def register():
     import workflows.analysis.configurations
     import zhh.workflows.e550_hh_sm_ac
     import zhh.workflows.e550_suppl
+    import workflows.analysis.AnalysisCombine

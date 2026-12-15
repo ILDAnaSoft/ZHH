@@ -165,6 +165,9 @@ class DataSource:
         """
         
         meta = self.getMeta()
+        if meta.get('sizes', None) is None:
+            raise Exception(f'{self._meta_file} has no rows per ROOT file (written by cutflow_discover_features); '
+                            'run the cutflow once with the integrity check (and the meta file removed) to create them')
         
         ids = np.where(mask)[0]
         file_ids = np.digitize(ids, np.cumsum(meta['sizes']))

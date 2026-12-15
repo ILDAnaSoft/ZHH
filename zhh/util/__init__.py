@@ -9,7 +9,7 @@ from .CustomContext import CustomContext
 from .h5open import h5_open_wait
 from .glob_exp import glob_exp
 from .cutflow_parse import cutflow_parse_cut, cutflow_parse_cuts, cutflow_process_steering, cutflow_parse_steering_file, cutflow_initialize_sources, \
-    cutflow_parse_actions, cutflow_execute_actions, cutflow_register_mvas
+    cutflow_parse_actions, cutflow_execute_actions, cutflow_register_mvas, cutflow_discover_features
 from .replace_properties import replace_properties
 from .replace_references import replace_references
 from .MemoryProfiler import MemoryProfiler, find_child_process
