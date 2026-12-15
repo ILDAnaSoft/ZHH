@@ -9,8 +9,8 @@ def find_by(items:Sequence[dict], property:str, value, is_dict:bool|None=None):
             if property in item:
                 if item[property] == value:
                     return item
-                else:
-                    raise KeyError(f'Item {property} not found')
+            else:
+                raise KeyError(f'Item {property} not found')
     else:
         for item in items:
             if hasattr(item, property):

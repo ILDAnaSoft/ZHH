@@ -36,4 +36,4 @@ class MulticlassModel:
 
     @staticmethod
     def transform_inverse(y, NPARTS:int=5):
-        return np.min(1. - np.exp(- (y + 1/NPARTS) * NPARTS * log(10)), 1)
+        return np.minimum(1. - np.exp(- (y + 1/NPARTS) * NPARTS * log(10)), 1)

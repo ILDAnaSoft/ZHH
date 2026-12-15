@@ -229,23 +229,47 @@ def parse_final_state_counts(store:DataStore)->FinalStateCounts:
 
     return fsc
 
-class StoreLike:
+class StoreLikeUproot(MixedLazyTablelike):
     def __init__(self, tree):
         """Provides a shim for DataStore-like access on uproot TTrees
 
         Args:
             tree (_type_): _description_
         """
+        super().__init__(tree.num_entries)
+
         self.tree = tree
+
+        def loadPropFromTree(prop:str):
+            name = prop[0] if isinstance(prop, tuple) else prop
+            dtype = prop[1] if isinstance(prop, tuple) else None
+    
+            return np.array(self.tree[name].array(), dtype=dtype)
+
+        # register all TBranches as props
+        for key in tree.keys():
+            self[key] = lambda store, prop=key: loadPropFromTree(prop)
 
     def keys(self):
         return self.tree.keys()
-    
-    def __getitem__(self, prop):
-        name = prop[0] if isinstance(prop, tuple) else prop
-        dtype = prop[1] if isinstance(prop, tuple) else None
 
-        return np.array(self.tree[name].array(), dtype=dtype)
-    
-    def __len__(self):
-        return self.tree.num_entries
+class StoreLikeNumpy(MixedLazyTablelike):
+    def __init__(self, array:np.ndarray):
+        """Provides a shim for DataStore-like access on structured numpy arrays
+
+        Args:
+            tree (_type_): _description_
+        """
+        if not len(array) or not len(array.dtype):
+            raise Exception('Only numpy structured arrays of non-zero size are supported')
+
+        super().__init__(len(array))
+
+        self.array = array
+
+        # register all TBranches as props
+        for key in array.dtype.names:
+            self[key] = lambda store, prop=key: self.array[prop]
+
+    def keys(self):
+        return list(self.array.dtype.names)
