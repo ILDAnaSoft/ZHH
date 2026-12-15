@@ -1,5 +1,5 @@
 from collections.abc import Callable, Mapping, Sequence
-from typing import Any, Dict
+from typing import Any, Dict, TypeVar
 import numpy as np
 
 class LazilyLoadedObject(Sequence):
@@ -28,7 +28,9 @@ class LazyTablelike(LazilyLoadedObject):
             return self._props[key]()
         
         raise Exception(f'Property <{key}> not found')
-    
+
+T = TypeVar('T', bound='MixedLazyTablelike')
+
 class MixedLazyTablelike(LazilyLoadedObject):
     """Interface to data from mixed sources: Properties and items.
     Properties may be loaded lazily from arbitrary underlying data sour-
@@ -109,7 +111,7 @@ class MixedLazyTablelike(LazilyLoadedObject):
         self._masks.clear()
         self._mask = None
     
-    def R(self)->'MixedLazyTablelike':
+    def R(self:T)->T:
         """Resets the container using resetView() and returns it
         """
 

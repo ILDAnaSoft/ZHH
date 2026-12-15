@@ -4,8 +4,13 @@ from ..processes.PolarizationCodes import PolarizationCodes
 from .DataStore import DataStore, ReadonlyWriteAttempt, DataStoreStates
 from zhh.analysis.TTreeInterface import FinalStateCounts
 from typing import cast, TYPE_CHECKING
-import json
+import json, warnings
 import uproot as ur, h5py, os.path as osp, os, numpy as np
+
+# largest relative difference of the cross-sections of the events of one (process, polarization) tolerated without
+# warning, e.g. between productions of the same process integrated separately. All events of a (process, polarization)
+# get the same weight, calculated with the cross-section of its first event
+CROSS_SECTION_TOLERANCE = 0.005
 
 class DataSource:
     def __init__(self, file:str, name:str, readonly:bool=False):
@@ -240,8 +245,19 @@ class DataSource:
                 process_name = ProcessCategories.inverted[proc]
                 Pem, Pep = parse_polarization_code(polarization_code)
 
-                cross_sec = weight_data[mask]['cross_section'][0]
+                cross_secs = weight_data[mask]['cross_section']
+                cross_sec = cross_secs[0]
                 n_gen = np.sum(mask)
+
+                lowest, highest = float(np.min(cross_secs)), float(np.max(cross_secs))
+                if highest - lowest > CROSS_SECTION_TOLERANCE * abs(cross_sec):
+                    values, counts = np.unique(cross_secs, return_counts=True)
+                    order = np.argsort(counts)[::-1][:5]
+                    warnings.warn(f'Process {process_name} with Pol e{"L" if Pem == -1 else "R"}.p{"L" if Pep == -1 else "R"}: '
+                                  f'the cross-sections of its events differ by {(highest - lowest) / abs(cross_sec):.2%} (from '
+                                  f'{lowest:.6E} to {highest:.6E}), more than {CROSS_SECTION_TOLERANCE:.1%}. Using {cross_sec:.6E} '
+                                  'for all events. Most common values (events): ' +
+                                  ', '.join(f'{values[i]:.6E} ({counts[i]})' for i in order))
 
                 w_pol = get_w_pol(Pem, Pep)
                 wt = sample_weight(cross_sec, (Pem, Pep), n_gen, self.getIntegratedLuminosity())
