@@ -62,26 +62,6 @@ def detect_existing_chunk_size(out_bname:str)->int|None:
     except OSError:
         return None
 
-def auto_chunk_size(n_files:int, ncores:int|None=None, tasks_per_core:int=2,
-                    min_chunk_size:int=8, max_chunk_size:int=256)->int:
-    """Number of ROOT files to convert within a single task. Chosen such that enough tasks
-    exist to keep all cores busy, while avoiding an excessive amount of small HDF5 files.
-
-    Args:
-        n_files (int): total number of ROOT files to convert
-        ncores (int | None, optional): number of workers. Defaults to cpu_count().
-        tasks_per_core (int, optional): tasks to aim for per core. Defaults to 2.
-        min_chunk_size (int, optional): lower bound. Defaults to 8.
-        max_chunk_size (int, optional): upper bound. Defaults to 256.
-
-    Returns:
-        int: files per chunk
-    """
-
-    ncores = cpu_count() if ncores is None else ncores
-
-    return int(min(max_chunk_size, max(min_chunk_size, ceil(n_files / max(1, ncores * tasks_per_core)))))
-
 class ROOT2HDF5Converter:
     def __init__(self, root_files:list[str], output_file:str, tree:str, branch:str,
                  output_bname:str|None=None, output_name:str|None=None, dtype:str|None=None,
@@ -388,8 +368,10 @@ def createVDS(h5_files:list[str], output_file:str, output_name:str, ncols:int|No
                 layout[counter:(counter+ncur)] = vsource
                 counter += ncur
 
-            # Add virtual dataset to output file
-            output_column_name = f'{output_name}.{column}' if (ncols is not None and ncols != 1) else output_name
+            # Add virtual dataset to output file. Named columns (e.g. fCoordinates.fX, ... of a 4-vector) arrive with
+            # ncols=1 but need one dataset each; without the suffix each would replace the previous one
+            multi_column = len(column_names) > 1 or (ncols is not None and ncols != 1)
+            output_column_name = f'{output_name}.{column}' if multi_column else output_name
             #print(column, counter, shape, ncols, output_column_name, 'output_column_name in hf.keys()=', output_column_name in hf.keys())
             if output_column_name in hf.keys():
                 #print('warning: deleting key', output_column_name)
@@ -417,11 +399,12 @@ class CombineDatasetsTask(AbstractTask):
             data = []
             for file in h5_files:
                 with h5py.File(file) as hf:
-                    data.append(hf['dim0'][:])
+                    data.append(hf[column][:])
             data = np.concatenate(data)
-                
+
             with h5py.File(main_file, 'a') as hf:
-                output_column_name = f'{output_name}.{column}' if (ncols is not None and ncols != 1) else output_name
+                multi_column = len(column_names) > 1 or (ncols is not None and ncols != 1)
+                output_column_name = f'{output_name}.{column}' if multi_column else output_name
 
                 hf.create_dataset(output_column_name, shape=data.shape, dtype=dtype, chunks=True, fillvalue=np.nan)
                 hf[output_column_name][:] = data
@@ -451,6 +434,15 @@ class CreateVDSTask(AbstractTask):
         #return True
         return createVDS(h5_files, vds_file, output_name, ncols=ncols, dtype=dtype, sizes=sizes)
 
+def _check_existing(args:tuple)->tuple[tuple[bool, list[int], list[int]], str|None]:
+    """ROOT2HDF5Converter.checkExisting for worker processes of GroupedConversionPlan
+    """
+    
+    conv, chunks, check_requires_exact_path_match = args
+    result = conv.checkExisting(chunks, check_requires_exact_path_match=check_requires_exact_path_match)
+
+    return result, conv._dtype
+
 class GroupedConversionPlan:
     """Plans the ROOT->HDF5 conversion of multiple items (i.e. TTree branches) which share
     the same list of input ROOT files.
@@ -462,7 +454,8 @@ class GroupedConversionPlan:
 
     The on-disk layout is unchanged, so items converted by earlier versions are still detected
     as done and are re-used. Items which already exist keep their original chunking; the chunk
-    size of the pending ones is chosen such that all cores are kept busy (see auto_chunk_size).
+    size of the pending ones defaults to 128. It should be kept equal for all samples which are
+    used together in one group.
 
     Usage:
         plan = GroupedConversionPlan(converters)
@@ -473,8 +466,8 @@ class GroupedConversionPlan:
 
     def __init__(self, converters:list[ROOT2HDF5Converter], check_existing:bool=True,
                  check_requires_exact_path_match:bool=False, use_vds:bool=True,
-                 chunk_size:int|None=None, read_size:int|None=None, ncores:int|None=None,
-                 keep_dim:bool=False):
+                 chunk_size:int=128, read_size:int|None=None, keep_dim:bool=False,
+                 check_workers:int|None=None):
         """
         Args:
             converters (list[ROOT2HDF5Converter]): items to convert. All of them must have been
@@ -485,13 +478,14 @@ class GroupedConversionPlan:
                 Defaults to False.
             use_vds (bool, optional): link the converted data using virtual datasets instead of
                 copying it. Defaults to True.
-            chunk_size (int | None, optional): ROOT files per task. If None, chosen automatically.
-                Defaults to None.
+            chunk_size (int, optional): ROOT files per task. Defaults to 128.
             read_size (int | None, optional): ROOT files to hold in memory at a time. If None,
                 chosen from the number of items to convert. Defaults to None.
-            ncores (int | None, optional): number of workers the tasks will be executed with.
-                Defaults to cpu_count().
             keep_dim (bool, optional): keep the shape of >= 2D branches. Defaults to False.
+            check_workers (int | None, optional): processes running checkExisting in parallel. It
+                opens every existing chunk file, which is latency-bound on network file systems
+                (~35 ms per file on dust). h5py serializes threads, hence processes. If None,
+                min(32, cpu_count()). Defaults to None.
         """
 
         self._converters = converters
@@ -511,8 +505,6 @@ class GroupedConversionPlan:
         root_files = converters[0].getRootFiles()
         assert(all([conv.getRootFiles() == root_files for conv in converters]))
 
-        default_chunk_size = auto_chunk_size(len(root_files), ncores) if chunk_size is None else chunk_size
-
         if read_size is None:
             # bounds the memory used per worker: all pending items of read_size files are
             # held in memory at a time
@@ -523,19 +515,36 @@ class GroupedConversionPlan:
         groups:dict[int, list[tuple[int, ROOT2HDF5Converter]]] = {}
         chunk_files:dict[int, list[list[str]]] = {}
 
-        for i, conv in enumerate(converters):
+        item_chunks:list[tuple[int, list]] = []
+        for conv in converters:
             item_chunk_size = detect_existing_chunk_size(conv.getOutputBasename())
             if item_chunk_size is None:
-                item_chunk_size = default_chunk_size
+                item_chunk_size = chunk_size
 
-            chunks = conv.getChunks(chunk_size=item_chunk_size, read_size=read_size, keep_dim=keep_dim)
+            item_chunks.append((item_chunk_size, conv.getChunks(chunk_size=item_chunk_size, read_size=read_size, keep_dim=keep_dim)))
+
+        checks:list = [None] * len(converters)
+        if check_existing:
+            check_args = [(conv, chunks, check_requires_exact_path_match) for conv, (_, chunks) in zip(converters, item_chunks)]
+            n_workers = min(len(converters), check_workers if check_workers is not None else min(32, cpu_count()))
+
+            if n_workers > 1:
+                with Pool(n_workers) as pool:
+                    checks = pool.map(_check_existing, check_args, chunksize=1)
+            else:
+                checks = [_check_existing(a) for a in check_args]
+
+        for i, conv in enumerate(converters):
+            item_chunk_size, chunks = item_chunks[i]
 
             done = False
             ncols = 1
             sizes:list[int] = []
 
             if check_existing:
-                done, shape, sizes = conv.checkExisting(chunks, check_requires_exact_path_match=check_requires_exact_path_match)
+                (done, shape, sizes), dtype = checks[i]
+                if conv._dtype is None:
+                    conv._dtype = dtype  # checkExisting sets it from the existing files, but ran in a worker
                 ncols = shape[1] if len(shape) == 2 else 1
             else:
                 print(f'No existing (first) chunk found for Tree:Branch <{conv._tree}:{conv._branch}>. '+
@@ -633,9 +642,10 @@ def tree_n_rows(sources:list[str], tree:str, use_uproot:bool=True, use_mp:bool=T
 
         outputs:dict[str, int|list[int]] = {}
 
-        with Pool() as pool:
+        # IO bound, so oversubscribe a few times the number of available cores
+        with Pool(3 * cpu_count()) as pool:
             progress = tqdm(range(len(chunks)))
-            progress.set_description(f'Fetching size of TTree <{tree}> in <{len(sources)}> files using <{cpu_count()}> cores and <{len(chunks)}> chunks...')
+            progress.set_description(f'Fetching size of TTree <{tree}> in <{len(sources)}> files using <{3 * cpu_count()}> cores and <{len(chunks)}> chunks...')
 
             for chunk, output in pool.imap_unordered(functools.partial(tree_n_rows, tree=tree, use_uproot=use_uproot,
                                                                        use_mp=False, return_path=True, aggregate=aggregate), chunks):

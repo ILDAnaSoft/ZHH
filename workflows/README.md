@@ -50,3 +50,7 @@ The sindarin templates are in `resources/whizard_template`.
 - `550-m125-fast-perf`: e+e- → f f S with a 125 GeV scalar (private production, J. Tian)
 - `550-n1n1hhnores-fast-perf`: ν_e ν_e HH without resonance history
 - `250-ftag-fast-perf`: 250 GeV Z Z → 4q samples to compare flavour tagging (`scripts/dev_flavortag_compare.xml`)
+
+## ZHH tasks (`analysis/`)
+
+- `AnalysisCombine`: converts the TTree branches a cutflow steering file needs from the AnalysisFinal ROOT files to HDF5, one HTCondor job per chunk of files. Run it from the cutflow directory: `law run AnalysisCombine --steer $REPO_ROOT/config/mmHHbbbb.yaml`.

@@ -9,6 +9,7 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser()
     parser.add_argument('steer', type=str, default=None, help='Path to a YAML steering file, e.g. $REPO_ROOT/config/llHHbbbb.yaml')
     parser.add_argument('--skip-integrity-check', action='store_true', help='Controls whether the check of matching ROOT and HDF5 files should be skipped. Defaults to False.')
+    parser.add_argument('--discover-datasets', action='store_true', help='Builds or completes the HDF5 file of each source from the items already converted to HDF5 (<path>/items of the source), without reading ROOT files: rows from the items, missing features linked as virtual datasets; the first and the last feature are validated (rows and input files per chunk). Takes precedence over the integrity check.')
     parser.add_argument('--log-level', type=str, default='DEBUG', help='Must be any of CRITICAL, FATAL/CRITICAL, ERROR, WARNING, WARN/WARNING, INFO, DEBUG or NOTSET. Defaults to DEBUG.')
     parser.add_argument('--reset', action='store_true', help='Controls whether or not to reset the final state definitions and weightings of each source')
     parser.add_argument('--readonly', action='store_true', help='If set, will only attempt to only use read operation when interacting with HDF5 files. Will fail if features from ROOT TTrees should be used which have not yet been converted. For debug use only.')
@@ -20,7 +21,7 @@ if __name__ == '__main__':
     print('----------------------- Processing steering file -----------------------------')
     steer = cutflow_parse_steering_file(args.steer)
     sources_map, final_state_configs, reset_sources = cutflow_process_steering(steer, integrity_check=not args.skip_integrity_check,
-                                                                               readonly=args.readonly)
+                                                                               readonly=args.readonly, discover=args.discover_datasets)
     
     if args.reset:
         reset_sources = list(sources_map.keys())

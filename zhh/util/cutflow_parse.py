@@ -184,7 +184,7 @@ def cutflow_parse_steering_file(loc:str):
 
 def cutflow_process_steering(steer:CutflowSteeringFileType, integrity_check:bool=True,
                              check_requires_exact_path_match:bool=False,
-                             readonly:bool=False, use_vds:bool=True,):
+                             readonly:bool=False, use_vds:bool=True, discover:bool=False):
     """Processes a parsed dictionary (a CutflowSteeringFileType-like) and handles
     feature interpretations. Returns two dictionaries: First a dict<name, DataSource>
     and second, a dict holding <name, [cat_register_fn, cat_default, cat_order]>.
@@ -207,6 +207,10 @@ def cutflow_process_steering(steer:CutflowSteeringFileType, integrity_check:bool
                         will copy the data. the latter may allow faster access speeds
                         for large datasets at the cost of storage consumption and added
                         time for copying. defaults to True.  
+        discover (bool): if True, the HDF5 file of each source is built from (or completed with)
+                         the items already converted to HDF5 under <path>/items, without reading
+                         any ROOT file (see cutflow_discover_features). Takes precedence over
+                         integrity_check. Defaults to False.
 
     Raises:
         Exception: _description_
@@ -234,7 +238,11 @@ def cutflow_process_steering(steer:CutflowSteeringFileType, integrity_check:bool
         ds_path = source_spec['ds_path'] if 'ds_path' in source_spec else f'{os.getcwd()}/{steer["hypothesis"]}.{name}.h5'
         ds_path = osp.expandvars(ds_path)
         
-        if integrity_check and 'interpret' in steer['features']:
+        if discover and 'interpret' in steer['features']:
+            print(f'  Discovering converted items in <{items_path}> for <{ds_path}>')
+            cutflow_discover_features(steer['features']['interpret'], items_path=items_path, ds_path=ds_path,
+                                      readonly=readonly)
+        elif integrity_check and 'interpret' in steer['features']:
             print(f'  Reading file from <{ds_path}> and items from <{items_path}>')
             cutflow_provision_features(steer['features']['interpret'],
                                               source_spec['root_files'],
@@ -317,17 +325,18 @@ def cutflow_process_steering(steer:CutflowSteeringFileType, integrity_check:bool
     return source_map, final_state_configs, reset_sources
 
 def cutflow_provision_features(interpretations:list[CutflowFeatureInterpretation],
-                                      root_files_glob:str, items_path:str, ds_path:str,
+                                      root_files_glob:str|list[str], items_path:str, ds_path:str,
                                       integrity_check:bool=True,
                                       base_tree:str='FinalStates',
                                       check_requires_exact_path_match:bool=False,
                                       use_vds:bool=True,
-                                      readonly:bool=False):
+                                      readonly:bool=False,
+                                      return_feature_conversions:bool=False):
     """_summary_
 
     Args:
         interpretations (list[CutflowFeatureInterpretation]): List of features to provision. see CutflowFeatureInterpretation
-        root_files_glob (str): argument to glob() to find input ROOT files
+        root_files_glob (list[str]|str): argument(s) to glob() to find input ROOT files
         items_path (str): location at which converted ROOT TTree data will be stored
                           in a sub-directory '{path}/items/{tree_name}.{branch_name}/*.h5'
         ds_path (str, optional): location at which the main HDF5 file should be created.
@@ -340,6 +349,9 @@ def cutflow_provision_features(interpretations:list[CutflowFeatureInterpretation
             If False, only the basename must match. Useful when using symbolic links. Defaults to True. 
         readonly (bool, optional): If True, will attempt to only do read operations and skip all
             write operations or only do them in-memory (if possible)
+        return_feature_conversions (bool, optional): If True, returns information to aggregate all feature
+            conversions, but does not initiate any on its own. Used for central conversion of feature data.
+            Defaults to False.
 
     Raises:
         Exception: _description_
@@ -354,9 +366,16 @@ def cutflow_provision_features(interpretations:list[CutflowFeatureInterpretation
     ds_meta_file = f'{osp.splitext(ds_path)[0]}.meta.json'
 
     if integrity_check:
-        root_files = sorted(glob(osp.expandvars(root_files_glob)))
+        globs = [root_files_glob] if isinstance(root_files_glob, str) else root_files_glob
+        root_files = []
+
+        for glb in globs:
+            root_files.extend(glob(osp.expandvars(glb)))
+        
+        root_files = sorted(root_files)
+
         if not len(root_files):
-            raise Exception(f'No ROOT files found for search mask <{root_files_glob}>')
+            raise Exception(f'No ROOT files found for search masks <{" ".join(globs)}>')
     else:
         root_files = []
 
@@ -374,6 +393,9 @@ def cutflow_provision_features(interpretations:list[CutflowFeatureInterpretation
     
     if not osp.isfile(ds_meta_file) or nrows == 0:
         if not integrity_check:
+            # check if there are already converted HDF5 items
+            # if so, infer size from there instead from ROOT sources
+            
             raise Exception('integrity_check must be True as the dataset has not been created yet.')
 
         nrows_found = tree_n_rows(root_files, base_tree, use_uproot=True, aggregate=False)
@@ -434,8 +456,10 @@ def cutflow_provision_features(interpretations:list[CutflowFeatureInterpretation
 
                 raise Exception('List of input files is different! Please regenerate the cache')
             
-            if nrows != np.sum(sizes):
-                print(f'Encountered {nrows} rows in ROOT files, but {np.sum(sizes)} in HDF5 files. Please regenerate the cache.')
+            # meta files written by cutflow_discover_features only know the rows per item chunk
+            total = np.sum(sizes) if sizes is not None else np.sum(meta_content.get('chunk_sizes', []))
+            if nrows != total:
+                print(f'Encountered {nrows} rows in ROOT files, but {total} in HDF5 files. Please regenerate the cache.')
     
         # create converted HDF5 files inside items_path/items
         bname = f'{items_path}/items'
@@ -534,6 +558,9 @@ def cutflow_provision_features(interpretations:list[CutflowFeatureInterpretation
 
         if readonly and len(to_sync):
             raise ReadonlyWriteAttempt('Cannot request feature conversion in readonly mode')
+        
+        if return_feature_conversions:
+            return (root_files, bname, ds_path, to_sync)
 
         for item in to_sync:
             name, tree, branch, dtype, nan_to, clamp_min, clamp_max = item
@@ -554,7 +581,7 @@ def cutflow_provision_features(interpretations:list[CutflowFeatureInterpretation
             # opened, and the metadata of each of its TTrees parsed, only once
             plan = GroupedConversionPlan(converters, check_existing=True,
                                          check_requires_exact_path_match=check_requires_exact_path_match,
-                                         use_vds=use_vds, ncores=cores)
+                                         use_vds=use_vds)
 
             # the conversion tasks are short, so poll for finished ones more often than the default
             runner = ProcessRunner(cores=cores, polling_freq=20)
@@ -578,6 +605,175 @@ def cutflow_provision_features(interpretations:list[CutflowFeatureInterpretation
                 'files': root_files,
                 'sizes': nrows_found
             }, jf, ensure_ascii=False, indent=4)
+
+def cutflow_expand_interpretations(interpretations:list[CutflowFeatureInterpretation])->list[dict]:
+    """Expands entries with 'names' into one entry per name (branch = name), as cutflow_provision_features does"""
+    
+    entries = []
+
+    for feature in interpretations:
+        if 'names' in feature:
+            if not len(feature['names']):
+                raise Exception('When using the names property, at least one item must be given')
+
+            for name in feature['names']:
+                entry = deepcopy(feature)
+                del entry['names']
+                entry['name'] = name
+                entries.append(entry)
+        else:
+            assert('name' in feature)
+            entries.append(dict(feature))
+
+    return entries
+
+def cutflow_discover_features(interpretations:list[CutflowFeatureInterpretation], items_path:str, ds_path:str,
+                              readonly:bool=False, validate:str='first_last')->int:
+    """Builds (or completes) the HDF5 file of a source at ds_path from items that have already been converted to HDF5
+    (by cutflow_provision_features or the AnalysisCombine workflow) under {items_path}/items/<tree>.<branch>/
+    item.<chunk>.h5, without reading any ROOT file: the number of rows is taken from the items, and every missing
+    feature is linked as a virtual dataset. Faster than the integrity check, e.g. for new working directories (other
+    beam polarizations, steering variants) of sources whose items exist.
+
+    Validation: all features must have the same number of item chunks, numbered 0..N-1. With validate='first_last'
+    (default), the rows per chunk and the input ROOT files of every chunk are compared between the first and the last
+    feature (with a tree) of interpretations; 'all' compares every feature (slower: one file access per chunk and
+    feature), 'none' only checks the chunk counts. The rows of an existing ds_path (attribute nrows) must match.
+
+    Writes {ds_path without .h5}.meta.json with the input ROOT files of the items (in item order) and the rows per
+    chunk; the rows per ROOT file are not known (sizes: null), so DataSource.whichFiles() is not available.
+
+    Args:
+        interpretations (list[CutflowFeatureInterpretation]): features of the steering file
+        items_path (str): directory containing items/
+        ds_path (str): HDF5 file of the source
+        readonly (bool, optional): raise instead of writing to ds_path. Defaults to False.
+        validate (str, optional): 'first_last', 'all' or 'none'. Defaults to 'first_last'.
+
+    Returns:
+        int: number of rows
+    """
+
+    from ..data.ROOT2HDF5Converter import createVDS
+
+    assert validate in ['first_last', 'all', 'none'], f'Unknown validate mode <{validate}>'
+
+    ds_meta_file = f'{osp.splitext(ds_path)[0]}.meta.json'
+    entries = cutflow_expand_interpretations(interpretations)
+    tree_entries = [ e for e in entries if 'tree' in e ]
+
+    if not len(tree_entries):
+        raise Exception('No features with a tree to discover')
+
+    def item_dir(entry:dict)->str:
+        return f'{items_path}/items/{entry["tree"]}.{entry.get("branch", entry["name"]).replace("/", ".")}'
+
+    def item_files(entry:dict)->list[str]:
+        files = glob(f'{item_dir(entry)}/item.*.h5')
+        indices = sorted(int(osp.basename(f).split('.')[-2]) for f in files)
+
+        if not len(indices):
+            raise Exception(f'Feature <{entry["name"]}>: no converted items in <{item_dir(entry)}>. Convert them first '
+                            '(cutflow without --discover-datasets or the AnalysisCombine workflow)')
+        if indices != list(range(len(indices))):
+            raise Exception(f'Feature <{entry["name"]}>: item chunks in <{item_dir(entry)}> are not numbered 0..N-1')
+
+        return [ f'{item_dir(entry)}/item.{i}.h5' for i in indices ]
+
+    def chunk_info(files:list[str])->tuple[list[int], list[list[str]]]:
+        sizes, inputs = [], []
+        for f in files:
+            with h5py.File(f, 'r') as hf:
+                sizes.append(int(cast(h5py.Dataset, hf['shape'])[0]))
+                inputs.append([ str(x) for x in hf.attrs['input_files'] ])
+        return sizes, inputs
+
+    files_by_name = { e['name']: item_files(e) for e in tree_entries }
+    n_chunks = { name: len(files) for name, files in files_by_name.items() }
+
+    if len(set(n_chunks.values())) != 1:
+        raise Exception(f'Different numbers of item chunks in <{items_path}/items>: {n_chunks}')
+
+    reference = tree_entries[0]['name']
+    ref_sizes, ref_inputs = chunk_info(files_by_name[reference])
+
+    to_validate = { 'first_last': [ tree_entries[-1]['name'] ], 'all': [ e['name'] for e in tree_entries[1:] ], 'none': [] }[validate]
+    
+    for name in to_validate:
+        sizes, inputs = chunk_info(files_by_name[name])
+        if sizes != ref_sizes or inputs != ref_inputs:
+            bad = [ i for i in range(len(sizes)) if sizes[i] != ref_sizes[i] or inputs[i] != ref_inputs[i] ]
+            raise Exception(f'Items of <{name}> and <{reference}> differ in chunks {bad[:10]} (rows or input files)')
+
+    nrows = int(np.sum(ref_sizes))
+
+    # existing file: rows must match; remove dangling virtual datasets
+    ds_keys:list[str] = []
+    if osp.isfile(ds_path):
+        with h5py.File(ds_path, 'r' if readonly else 'a') as hf:
+            nrows_found = int(hf.attrs.get('nrows', 0))
+
+            if nrows_found not in [0, nrows]:
+                raise Exception(f'<{ds_path}> has {nrows_found} rows, but the items in <{items_path}/items> have {nrows}')
+
+            for key in list(hf.keys()):
+                dset = cast(h5py.Dataset, hf[key])
+                if dset.is_virtual and any(not osp.exists(vs.file_name) for vs in dset.virtual_sources()):
+                    if readonly:
+                        raise ReadonlyWriteAttempt(f'Property {key} has a dangling reference and cannot be removed in readonly mode')
+                    print(f'Property <{key}> will be removed (dangling reference)')
+                    del hf[key]
+
+            ds_keys = list(hf.keys())
+    else:
+        os.makedirs(osp.dirname(osp.abspath(ds_path)), exist_ok=True)
+
+    def expected_keys(entry:dict)->list[str]:
+        name = entry['name'].replace('/', '.')
+        columns = entry.get('columns', None)
+
+        if isinstance(columns, int):
+            return [ f'{name}.dim{i}' for i in range(columns) ]
+        elif isinstance(columns, list):
+            return [ f'{name}.{c}' for c in columns ]
+        return [ name ]
+
+    missing = [ e for e in tree_entries if any(k not in ds_keys for k in expected_keys(e)) ]
+    increments = [ e for e in entries if e.get('auto_increment', False) ]
+
+    if readonly and (len(missing) or not osp.isfile(ds_path)):
+        raise ReadonlyWriteAttempt(f'Cannot link {len(missing)} discovered features to readonly dataset {ds_path}')
+
+    if not readonly:
+        with h5py.File(ds_path, 'a') as hf:
+            hf.attrs['nrows'] = nrows
+
+            for entry in increments:
+                name = entry['name']
+                if name in hf and hf[name].shape[0] != nrows:
+                    del hf[name]
+                if name not in hf:
+                    hf[name] = np.arange(nrows, dtype=entry.get('dtype', 'uint32'))
+
+        for entry in (pbar := tqdm(missing, disable=not len(missing))):
+            pbar.set_description(f'Linking {entry["name"]}')
+            columns = entry.get('columns', None)
+            createVDS(files_by_name[entry['name']], ds_path, entry['name'].replace('/', '.'),
+                      ncols=columns if isinstance(columns, int) else None, dtype=entry.get('dtype', None), sizes=ref_sizes)
+
+        print(f'  {nrows} rows in {len(ref_sizes)} item chunks; linked {len(missing)} of {len(tree_entries)} features')
+
+        if not osp.isfile(ds_meta_file):
+            with open(ds_meta_file, 'wt', encoding='utf-8') as jf:
+                json.dump({
+                    'files': [ f for chunk in ref_inputs for f in chunk ],
+                    'sizes': None,
+                    'chunk_sizes': ref_sizes,
+                    'chunk_files': [ len(chunk) for chunk in ref_inputs ],
+                    'discovered_from': f'{items_path}/items'
+                }, jf, ensure_ascii=False, indent=4)
+
+    return nrows
 
 def cutflow_initialize_sources(sources:list[DataSource], final_state_configs,
                        lumi_inv_ab:float, reset_sources:list[str]=[]):
